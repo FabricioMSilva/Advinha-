@@ -3,14 +3,21 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>FBR Sinais de Jogos</title>
+    <title>Negão dos Sinais</title>
+    <meta name="theme-color" content="#070b16">
     <link rel="stylesheet" href="/styles.css">
   </head>
   <body>
     <main class="shell">
       <header class="topbar">
-        <div>
-          <h1>FBR Sinais de Jogos</h1>
+        <div class="brand-block">
+          <img
+            class="brand-logo"
+            src="/LOGO.png"
+            alt="Negão dos Sinais"
+            onerror="this.style.display='none'; this.nextElementSibling.style.display='block';"
+          >
+          <h1 class="brand-fallback">Negão dos Sinais</h1>
           <p id="status">Preparando primeira atualizacao...</p>
         </div>
         <div class="topbar-actions">
@@ -26,37 +33,48 @@
         <div class="platform-grid"></div>
       </section>
 
-      <section class="site-filter provider-filter">
-        <span>Fabricante:</span>
-        <div class="provider-filter-wrapper">
-          <select id="providerSelect" aria-label="Selecionar fabricante">
+      <section class="signals-layout">
+        <aside class="provider-sidebar" aria-label="Fornecedores">
+          <div id="providerButtons" class="provider-menu">
+            <button class="provider-menu-btn active" type="button" data-provider="all" aria-label="Todos">
+              <span class="provider-icon">★</span>
+              <span>Todos</span>
+            </button>
+          </div>
+          <select id="providerSelect" class="sr-only" aria-label="Selecionar fabricante">
             <option value="all">Todos</option>
           </select>
-        </div>
-      </section>
+        </aside>
 
-      <section class="sort-buttons-section">
-        <div class="sort-header">
-          <span>Ordenar por (clique em sequência):</span>
-          <button id="resetSort" type="button" class="reset-btn">✕ Limpar</button>
-        </div>
-        <div class="sort-buttons-group">
-          <button class="sort-btn" data-sort="distribuicao" title="Maior distribuição">
-            <span class="sort-label">Distribuição</span>
-            <span class="sort-order hidden"></span>
-          </button>
-          <button class="sort-btn" data-sort="aposta_minima" title="Maior aposta mínima">
-            <span class="sort-label">Mínima</span>
-            <span class="sort-order hidden"></span>
-          </button>
-          <button class="sort-btn" data-sort="aposta_padrao" title="Maior aposta padrão">
-            <span class="sort-label">Padrão</span>
-            <span class="sort-order hidden"></span>
-          </button>
-          <button class="sort-btn" data-sort="aposta_maxima" title="Maior aposta máxima">
-            <span class="sort-label">Máxima</span>
-            <span class="sort-order hidden"></span>
-          </button>
+        <div class="signals-main">
+          <section class="sort-buttons-section">
+            <div class="sort-buttons-group">
+              <button class="sort-btn" data-sort="distribuicao" title="Maior distribuição">
+                <span class="sort-label">Distri</span>
+                <span class="sort-order hidden"></span>
+              </button>
+              <button class="sort-btn" data-sort="aposta_minima" title="Maior aposta mínima">
+                <span class="sort-label">Mínimo</span>
+                <span class="sort-order hidden"></span>
+              </button>
+              <button class="sort-btn" data-sort="aposta_padrao" title="Maior aposta padrão">
+                <span class="sort-label">Padrão</span>
+                <span class="sort-order hidden"></span>
+              </button>
+              <button class="sort-btn" data-sort="aposta_maxima" title="Maior aposta máxima">
+                <span class="sort-label">Máximo</span>
+                <span class="sort-order hidden"></span>
+              </button>
+            </div>
+            <button id="resetSort" type="button" class="reset-btn">Limpar</button>
+          </section>
+
+          <section class="grid">
+            <article class="panel">
+              <h2>Sinais Combinados</h2>
+              <div id="combinedList" class="list"></div>
+            </article>
+          </section>
         </div>
       </section>
 
@@ -83,12 +101,6 @@
         </div>
       </div>
 
-      <section class="grid">
-        <article class="panel">
-          <h2>Sinais Combinados</h2>
-          <div id="combinedList" class="list"></div>
-        </article>
-      </section>
     </main>
 
     <button id="scrollTopBtn" class="scroll-top hidden" type="button" aria-label="Voltar ao topo">

@@ -32,6 +32,7 @@ const cancelEdit = document.querySelector("#cancelEdit");
 const combinedList = document.querySelector("#combinedList");
 
 const providerSelect = document.querySelector("#providerSelect");
+const providerButtons = document.querySelector("#providerButtons");
 
 // Chaves de armazenamento e senha do modo administrador.
 const PLATFORM_STORAGE_KEY = "fbr-platform-cards";
@@ -275,7 +276,7 @@ function renderRow(jogo, index) {
           </div>
           <div class="stat-bar"><span class="stat-fill max" style="width:${maxWidth}%; background:${getStatGradient(maxValue)}"></span></div>
         </div>
-        <div style="margin-top: 8px; padding-top: 8px; border-top: 1px solid rgba(255,255,255,0.1); font-size: 0.85rem; color: rgba(255,255,255,0.6);">${origem}</div>
+        <div class="source-line">${origem}</div>
       </div>
     </div>`;
 }
@@ -368,8 +369,48 @@ function getProviderLabel(normalized, rawName) {
   return normalized.replace(/[-_]/g, " ");
 }
 
+function getProviderIcon(normalized) {
+  if (normalized == "all") {
+    return "★";
+  }
+
+  const iconFiles = {
+    pg: "/PG_ICON.png",
+    pragmatic: "/PROGRAMACTIC_ICON.png",
+    wg: "/wg_ICON.png",
+    tada: "/TADA_ICON.png",
+  };
+
+  const src = iconFiles[normalized];
+  if (src) {
+    const alt = getProviderLabel(normalized);
+    return `<img class="provider-icon-img" src="${src}" alt="${alt}" loading="lazy">`;
+  }
+
+  return String(normalized || "?").slice(0, 2).toUpperCase();
+}
+
+function renderProviderButtons(providers, orderedKeys) {
+  if (!providerButtons) return;
+
+  const items = [
+    { key: "all", label: "Todos" },
+    ...orderedKeys.map((key) => ({ key, label: providers.get(key) })),
+  ];
+
+  providerButtons.innerHTML = items
+    .map(
+      ({ key, label }) => `
+        <button class="provider-menu-btn${currentProvider === key ? " active" : ""}" type="button" data-provider="${key}" aria-label="${label}">
+          <span class="provider-icon">${getProviderIcon(key)}</span>
+          <span>${label}</span>
+        </button>`
+    )
+    .join("");
+}
+
 function buildProviderSelectOptions() {
-  if (!currentData || !providerSelect) return;
+  if (!currentData) return;
 
   // Coletar todos os provedores de ambos os sites
   const providers = new Map();
@@ -395,17 +436,19 @@ function buildProviderSelectOptions() {
   const order = ["pg", "pragmatic", "wg", "tada"];
   const orderedKeys = [...new Set(order.filter((key) => providers.has(key)).concat([...providers.keys()].filter((key) => !order.includes(key))))];
 
-  providerSelect.innerHTML = [
-    `<option value="all">Todos</option>`,
-    ...orderedKeys.map((key) => `<option value="${key}">${providers.get(key)}</option>`),
-  ].join("");
-
-  if (orderedKeys.includes(currentProvider)) {
-    providerSelect.value = currentProvider;
-  } else {
+  if (currentProvider !== "all" && !orderedKeys.includes(currentProvider)) {
     currentProvider = "all";
-    providerSelect.value = "all";
   }
+
+  if (providerSelect) {
+    providerSelect.innerHTML = [
+      `<option value="all">Todos</option>`,
+      ...orderedKeys.map((key) => `<option value="${key}">${providers.get(key)}</option>`),
+    ].join("");
+    providerSelect.value = currentProvider;
+  }
+
+  renderProviderButtons(providers, orderedKeys);
 }
 
 // Requisição de atualização de dados para o endpoint Netlify.
@@ -458,6 +501,16 @@ if (closeModalBtn) closeModalBtn.addEventListener("click", closeModal);
 
 if (providerSelect) providerSelect.addEventListener("change", () => {
   currentProvider = providerSelect.value;
+  buildProviderSelectOptions();
+  renderGames();
+});
+
+if (providerButtons) providerButtons.addEventListener("click", (event) => {
+  const button = event.target.closest(".provider-menu-btn");
+  if (!button) return;
+  currentProvider = button.dataset.provider || "all";
+  if (providerSelect) providerSelect.value = currentProvider;
+  buildProviderSelectOptions();
   renderGames();
 });
 
