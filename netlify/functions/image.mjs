@@ -24,7 +24,7 @@ export default async function handler(request) {
     let resp = await fetch(src, { headers });
     if (!resp.ok && srcUrl.hostname.includes("rainhadoslot")) {
       // Retry once for Rainha with slightly different Referer
-      resp = await fetch(src, { headers: { ...headers, "referer": "https://rainhadoslot.com.br/" } });
+      resp = await fetch(src, { headers: { ...headers, "referer": "https://rainhadoslot.bet/" } });
     }
     if (!resp.ok) return new Response(`Upstream ${resp.status}`, { status: 502 });
 

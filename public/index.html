@@ -35,6 +35,20 @@
 
       <section class="signals-layout">
         <aside class="provider-sidebar" aria-label="Fornecedores">
+          <div id="sourceButtons" class="source-menu" aria-label="Selecionar origem da análise">
+            <button class="source-menu-btn active" type="button" data-source="all">
+              <span class="source-short">Tudo</span>
+              <span class="source-full">Todos</span>
+            </button>
+            <button class="source-menu-btn" type="button" data-source="rainha">
+              <span class="source-short">R</span>
+              <span class="source-full">Rainha</span>
+            </button>
+            <button class="source-menu-btn" type="button" data-source="fp">
+              <span class="source-short">FP</span>
+              <span class="source-full">FP</span>
+            </button>
+          </div>
           <div id="providerButtons" class="provider-menu">
             <button class="provider-menu-btn active" type="button" data-provider="all" aria-label="Todos">
               <span class="provider-icon">★</span>
@@ -71,7 +85,7 @@
 
           <section class="grid">
             <article class="panel">
-              <h2>Sinais Combinados</h2>
+              <h2 id="analysisTitle">Sinais Combinados</h2>
               <div id="combinedList" class="list"></div>
             </article>
           </section>

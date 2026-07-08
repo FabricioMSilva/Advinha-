@@ -5,6 +5,8 @@ const USER_AGENT =
 
 const RAINHA_LOGIN_EMAIL = process.env.RAINHA_LOGIN_EMAIL || "fabriciomdasilva8@gmail.com";
 const RAINHA_LOGIN_PASSWORD = process.env.RAINHA_LOGIN_PASSWORD || "Carol2018*";
+const RAINHA_BASE_URL = "https://rainhadoslot.bet";
+const FP_BASE_URL = "https://grupofpsinais.bet";
 
 let rainhaCookies = null;
 let rainhaLoginPromise = null;
@@ -12,58 +14,73 @@ let rainhaLoginPromise = null;
 const SITES = [
   {
     nome: "Rainha PG Soft",
-    url: "https://rainhadoslot.com.br/sinais/pg-soft",
-    parser: extrairRainha,
+    url: `${RAINHA_BASE_URL}/api/signals/pg-soft`,
+    parser: extrairRainhaApi,
     group: "Rainha do Slot",
     defaultProvider: "PG Soft",
     requiresLogin: true,
   },
   {
     nome: "Rainha Pragmatic",
-    url: "https://rainhadoslot.com.br/sinais/pragmatic-play",
-    parser: extrairRainha,
+    url: `${RAINHA_BASE_URL}/api/signals/pragmatic-play`,
+    parser: extrairRainhaApi,
     group: "Rainha do Slot",
     defaultProvider: "Pragmatic Play",
     requiresLogin: true,
   },
   {
     nome: "Rainha TaDa",
-    url: "https://rainhadoslot.com.br/sinais/tada",
-    parser: extrairRainha,
+    url: `${RAINHA_BASE_URL}/api/signals/tada-gaming`,
+    parser: extrairRainhaApi,
     group: "Rainha do Slot",
     defaultProvider: "TaDa Games",
     requiresLogin: true,
   },
   {
-    nome: "FP Todos",
-    url: "https://grupofpsinais.bet/",
+    nome: "Rainha WG",
+    url: `${RAINHA_BASE_URL}/api/signals/wg`,
+    parser: extrairRainhaApi,
+    group: "Rainha do Slot",
+    defaultProvider: "WG Games",
+    requiresLogin: true,
+  },
+  {
+    nome: "Rainha CP Games",
+    url: `${RAINHA_BASE_URL}/api/signals/cp-games`,
+    parser: extrairRainhaApi,
+    group: "Rainha do Slot",
+    defaultProvider: "CP Games",
+    requiresLogin: true,
+  },
+  {
+    nome: "FP PG Soft",
+    url: `${FP_BASE_URL}/pg-soft`,
     parser: extrairFp,
     group: "Grupo FP Sinais",
+    defaultProvider: "PG Soft",
   },
   {
     nome: "FP Pragmatic",
-    url: "https://grupofpsinais.bet/pp-games",
+    url: `${FP_BASE_URL}/pragmatic`,
     parser: extrairFp,
     group: "Grupo FP Sinais",
     defaultProvider: "Pragmatic Play",
   },
   {
     nome: "FP WG",
-    url: "https://grupofpsinais.bet/wg-games",
+    url: `${FP_BASE_URL}/wg-games`,
     parser: extrairFp,
     group: "Grupo FP Sinais",
     defaultProvider: "WG Games",
   },
   {
     nome: "FP TaDa",
-    url: "https://grupofpsinais.bet/tada-games",
+    url: `${FP_BASE_URL}/tada-gaming`,
     parser: extrairFp,
     group: "Grupo FP Sinais",
     defaultProvider: "TaDa Games",
   },
 ];
-
-let fpImageMap = null;
 
 export default async function handler() {
   try {
@@ -71,8 +88,8 @@ export default async function handler() {
       SITES.map(async (site) => {
         try {
           const cookie = site.requiresLogin ? await getRainhaCookie() : null;
-          const html = await baixar(site.url, cookie);
-          return site.parser(html, site);
+          const payload = site.url.includes("/api/") ? await baixarJson(site.url, cookie) : await baixar(site.url, cookie);
+          return await site.parser(payload, site);
         } catch (error) {
           console.error(`Erro ao processar ${site.nome}:`, error.message);
           return [];
@@ -88,8 +105,8 @@ export default async function handler() {
       grupos.map((group) => {
         const jogosPorGrupo = jogos.filter((jogo) => jogo.site === group);
         
-        // For FP Sinais, further group by manufacturer
-        if (group === "Grupo FP Sinais") {
+        // Group providers inside each source so every manufacturer can appear in the UI.
+        if (group === "Grupo FP Sinais" || group === "Rainha do Slot") {
           const subgrupos = new Map();
           jogosPorGrupo.forEach(jogo => {
             const fab = jogo.fabricante || "Outros";
@@ -118,7 +135,7 @@ export default async function handler() {
       melhor: prepararSaida(melhorJogo(jogos)),
       porSite: Object.fromEntries(
         Object.entries(porSite).map(([site, jogosSite]) => {
-          if (site === "Grupo FP Sinais" && typeof jogosSite === "object" && !Array.isArray(jogosSite)) {
+          if (typeof jogosSite === "object" && !Array.isArray(jogosSite)) {
             // Handle manufacturer subcategories
             return [site, Object.fromEntries(
               Object.entries(jogosSite).map(([fab, jogos]) => [fab, jogos.map(prepararSaida)])
@@ -147,6 +164,19 @@ async function baixar(url, cookie) {
   return response.text();
 }
 
+async function baixarJson(url, cookie) {
+  const headers = {
+    "user-agent": USER_AGENT,
+    "accept": "application/json",
+    "accept-language": "pt-BR,pt;q=0.9",
+    "referer": RAINHA_BASE_URL + "/",
+  };
+  if (cookie) headers.cookie = cookie;
+  const response = await fetch(url, { headers });
+  if (!response.ok) throw new Error(`Falha ao baixar ${url}: ${response.status}`);
+  return response.json();
+}
+
 async function getRainhaCookie() {
   if (rainhaCookies) return rainhaCookies;
   if (rainhaLoginPromise) return rainhaLoginPromise;
@@ -170,21 +200,27 @@ async function loginRainha() {
     throw new Error("Credenciais Rainha não fornecidas em RAINHA_LOGIN_EMAIL/RAINHA_LOGIN_PASSWORD");
   }
 
-  const response = await fetch("https://rainhadoslot.com.br/ajax/login.php", {
+  const response = await fetch(`${RAINHA_BASE_URL}/api/login`, {
     method: "POST",
     headers: {
       "user-agent": USER_AGENT,
       "accept": "application/json, text/plain, */*",
       "accept-language": "pt-BR,pt;q=0.9",
-      "content-type": "application/x-www-form-urlencoded",
-      "referer": "https://rainhadoslot.com.br/",
+      "content-type": "application/json",
+      "referer": RAINHA_BASE_URL + "/",
     },
-    body: new URLSearchParams({ email: RAINHA_LOGIN_EMAIL, senha: RAINHA_LOGIN_PASSWORD }),
+    body: JSON.stringify({
+      email: RAINHA_LOGIN_EMAIL,
+      password: RAINHA_LOGIN_PASSWORD,
+      turnstile_token: "",
+    }),
   });
 
   if (!response.ok) throw new Error(`Falha no login Rainha: ${response.status}`);
   const data = await response.json();
-  if (!data.success) throw new Error(`Login Rainha falhou: ${data.message || "erro desconhecido"}`);
+  if (!data.user && !data.success) {
+    throw new Error(`Login Rainha falhou: ${data.error?.message || data.message || "erro desconhecido"}`);
+  }
 
   let cookies = null;
   if (typeof response.headers.get === "function") {
@@ -210,7 +246,31 @@ function normalizeProviderName(value) {
   if (lower.includes("pragmatic")) return "Pragmatic Play";
   if (lower.includes("wg")) return "WG Games";
   if (lower.includes("tada")) return "TaDa Games";
+  if (lower.includes("cp")) return "CP Games";
   return text;
+}
+
+function extrairRainhaApi(data, site) {
+  const provider = site.defaultProvider;
+  const jogos = [...(data?.gamesNormal || []), ...(data?.gamesVip || [])]
+    .map((jogo) => {
+      const nome = limparTexto(jogo.nome || jogo.name);
+      if (!nome) return null;
+      const imagem = jogo.cover_url || jogo.thumb_url || null;
+      return {
+        site: site.group,
+        nome,
+        fabricante: provider || normalizeProviderName(jogo.provider),
+        aposta_minima: parseFloatTexto(jogo.min),
+        aposta_padrao: parseFloatTexto(jogo.default),
+        aposta_maxima: parseFloatTexto(jogo.max),
+        distribuicao: parseFloatTexto(jogo.distribution),
+        imagem_url: imagem ? new URL(imagem, RAINHA_BASE_URL).toString() : null,
+      };
+    })
+    .filter(Boolean);
+
+  return removerDuplicados(jogos);
 }
 
 function buscarProvider(fragment) {
@@ -332,31 +392,18 @@ function extrairRainha(html, site) {
   return removerDuplicados(jogos);
 }
 
-async function obterMapaFp() {
-  if (fpImageMap) return fpImageMap;
-
-  const js = await baixar("https://grupofpsinais.bet/_next/static/chunks/338-d4c371ad1ff8b3e6.js");
-  const mapa = new Map();
-  const regex = /(\d+):\{image:"([^"]+)",icon:"([^"]+)"\}/g;
-  for (const match of js.matchAll(regex)) {
-    mapa.set(Number(match[1]), new URL(match[2], "https://grupofpsinais.bet").toString());
-  }
-  fpImageMap = mapa;
-  return fpImageMap;
-}
-
 async function extrairFp(html, site) {
-  const imagens = await obterMapaFp();
   const pageProvider = site.defaultProvider || buscarProvider(html);
   const jogos = [];
   const regex =
-    /\\"id\\":(?<id>\d+).{0,300}?\\"nomeJogo\\":\\"(?<nome>.*?)(?<!\\)\\".{0,600}?\\"porcentagem\\":(?<porcentagem>\d+).{0,300}?\\"minima\\":(?<minima>\d+).{0,300}?\\"padrao\\":(?<padrao>\d+).{0,300}?\\"maxima\\":(?<maxima>\d+)/gs;
+    /\\"id\\":(?<id>\d+).{0,300}?\\"nomeJogo\\":\\"(?<nome>(?:\\\\.|[^"\\])*)\\".{0,300}?\\"categoriaJogo\\":\\"(?<categoria>(?:\\\\.|[^"\\])*)\\".{0,500}?\\"imageUrl\\":\\"(?<imagem>(?:\\\\.|[^"\\])*)\\".{0,600}?\\"porcentagem\\":(?<porcentagem>\d+).{0,300}?\\"minima\\":(?<minima>\d+).{0,300}?\\"padrao\\":(?<padrao>\d+).{0,300}?\\"maxima\\":(?<maxima>\d+)/gs;
 
   for (const match of html.matchAll(regex)) {
-    const id = Number(match.groups.id);
     const nome = decodificarJson(match.groups.nome);
+    const categoria = decodificarJson(match.groups.categoria);
+    const imagem = decodificarJson(match.groups.imagem);
     const fragment = html.slice(Math.max(0, match.index - 200), match.index + 600);
-    const fabricante = site.defaultProvider ? site.defaultProvider : buscarProvider(fragment) || pageProvider;
+    const fabricante = site.defaultProvider || normalizeProviderName(categoria) || buscarProvider(fragment) || pageProvider;
     jogos.push({
       site: site.group,
       nome,
@@ -365,7 +412,7 @@ async function extrairFp(html, site) {
       aposta_padrao: Number(match.groups.padrao),
       aposta_maxima: Number(match.groups.maxima),
       distribuicao: Number(match.groups.porcentagem),
-      imagem_url: imagens.get(id) || null,
+      imagem_url: imagem ? new URL(imagem, FP_BASE_URL).toString() : null,
     });
   }
 

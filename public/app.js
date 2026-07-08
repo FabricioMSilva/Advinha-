@@ -30,9 +30,11 @@ const cancelEdit = document.querySelector("#cancelEdit");
 
 // Referências para a lista combinada de jogos.
 const combinedList = document.querySelector("#combinedList");
+const analysisTitle = document.querySelector("#analysisTitle");
 
 const providerSelect = document.querySelector("#providerSelect");
 const providerButtons = document.querySelector("#providerButtons");
+const sourceButtons = document.querySelector("#sourceButtons");
 
 // Chaves de armazenamento e senha do modo administrador.
 const PLATFORM_STORAGE_KEY = "fbr-platform-cards";
@@ -44,6 +46,7 @@ let nextRefreshAt = null; // próximo tempo de atualização automática.
 let adminMode = false; // flag para exibir editor de cards.
 let currentFilter = "distribuicao"; // filtro de ordenação ativo - FIXO em distribuição depois mínima.
 let currentProvider = "all"; // filtro de fabricante para os jogos.
+let currentSource = "all"; // filtro de origem da análise: all, rainha ou fp.
 let currentData = null; // dados atuais carregados da API.
 let platformCards = await loadPlatforms(); // cards da seção de plataformas.
 let sortOrder = []; // rastreia a ordem de cliques dos botões de ordenação (ex: ['distribuicao', 'aposta_minima'])
@@ -191,7 +194,24 @@ function normalizeProviderName(value) {
   if (/\bpg\b/.test(normalized)) return "pg";
   if (/\bwg\b/.test(normalized)) return "wg";
   if (normalized.includes("tada")) return "tada";
+  if (normalized.includes("cp")) return "cp";
   return normalized.replace(/\s+/g, "-");
+}
+
+function normalizeSourceName(value) {
+  const normalized = String(value || "").trim().toLowerCase();
+  if (normalized.includes("rainha")) return "rainha";
+  if (normalized.includes("fp")) return "fp";
+  return "unknown";
+}
+
+function getSourceLabel(source) {
+  const labels = {
+    all: "Sinais Combinados",
+    rainha: "Análise Rainha do Slot",
+    fp: "Análise Grupo FP Sinais",
+  };
+  return labels[source] || labels.all;
 }
 
 function getStatGradient(value) {
@@ -304,10 +324,13 @@ function getTopByFilter(jogos) {
 // Renderiza uma lista única com todos os jogos combinados de ambos sites.
 function renderGames() {
   if (!currentData || !combinedList) return;
+  if (analysisTitle) analysisTitle.textContent = getSourceLabel(currentSource);
 
   // Combinar todos os jogos de ambos os sites
   const allGames = [];
   for (const [site, jogosSiteData] of Object.entries(currentData.porSite || {})) {
+    if (currentSource !== "all" && normalizeSourceName(site) !== currentSource) continue;
+
     // Handle nested structure (FP Sinais) or flat array (Rainha do Slot)
     if (Array.isArray(jogosSiteData)) {
       allGames.push(...(jogosSiteData || []));
@@ -363,6 +386,7 @@ function getProviderLabel(normalized, rawName) {
     pragmatic: "Pragmatic",
     wg: "WG",
     tada: "TaDa",
+    cp: "CP",
   };
   if (mapping[normalized]) return mapping[normalized];
   if (rawName) return String(rawName).trim();
@@ -409,12 +433,21 @@ function renderProviderButtons(providers, orderedKeys) {
     .join("");
 }
 
+function renderSourceButtons() {
+  if (!sourceButtons) return;
+  sourceButtons.querySelectorAll(".source-menu-btn").forEach((button) => {
+    button.classList.toggle("active", (button.dataset.source || "all") === currentSource);
+  });
+}
+
 function buildProviderSelectOptions() {
   if (!currentData) return;
 
   // Coletar todos os provedores de ambos os sites
   const providers = new Map();
   for (const [site, jogosSiteData] of Object.entries(currentData.porSite || {})) {
+    if (currentSource !== "all" && normalizeSourceName(site) !== currentSource) continue;
+
     let jogosArray = [];
     // Handle nested structure (FP Sinais) or flat array (Rainha do Slot)
     if (Array.isArray(jogosSiteData)) {
@@ -433,7 +466,7 @@ function buildProviderSelectOptions() {
     });
   }
 
-  const order = ["pg", "pragmatic", "wg", "tada"];
+  const order = ["pg", "pragmatic", "wg", "tada", "cp"];
   const orderedKeys = [...new Set(order.filter((key) => providers.has(key)).concat([...providers.keys()].filter((key) => !order.includes(key))))];
 
   if (currentProvider !== "all" && !orderedKeys.includes(currentProvider)) {
@@ -449,6 +482,7 @@ function buildProviderSelectOptions() {
   }
 
   renderProviderButtons(providers, orderedKeys);
+  renderSourceButtons();
 }
 
 // Requisição de atualização de dados para o endpoint Netlify.
@@ -510,6 +544,14 @@ if (providerButtons) providerButtons.addEventListener("click", (event) => {
   if (!button) return;
   currentProvider = button.dataset.provider || "all";
   if (providerSelect) providerSelect.value = currentProvider;
+  buildProviderSelectOptions();
+  renderGames();
+});
+
+if (sourceButtons) sourceButtons.addEventListener("click", (event) => {
+  const button = event.target.closest(".source-menu-btn");
+  if (!button) return;
+  currentSource = button.dataset.source || "all";
   buildProviderSelectOptions();
   renderGames();
 });
@@ -586,4 +628,5 @@ setInterval(tick, 1000);
 
 renderPlatformCards();
 buildProviderSelectOptions();
+renderSourceButtons();
 atualizar();

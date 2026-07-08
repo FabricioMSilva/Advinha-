@@ -39,7 +39,6 @@ body {
   overflow-x: hidden;
   text-rendering: geometricPrecision;
   -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
 }
 
 body::before {
@@ -323,9 +322,51 @@ button:disabled {
   backdrop-filter: blur(18px);
 }
 
+.source-menu,
 .provider-menu {
   display: grid;
   gap: 8px;
+}
+
+.source-menu {
+  margin-bottom: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.11);
+}
+
+.source-menu-btn {
+  display: grid;
+  width: 100%;
+  min-height: 42px;
+  place-items: center;
+  padding: 7px 5px;
+  border: 1px solid rgba(255, 255, 255, 0.09);
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.055);
+  color: #dfe6f7;
+  box-shadow: none;
+  font-size: 0.68rem;
+  font-weight: 900;
+  letter-spacing: 0;
+  line-height: 1;
+  text-shadow: none;
+  text-transform: uppercase;
+}
+
+.source-menu-btn:hover {
+  border-color: rgba(56, 217, 207, 0.34);
+  background: rgba(255, 255, 255, 0.105);
+  box-shadow: none;
+}
+
+.source-menu-btn.active {
+  border-color: rgba(56, 217, 207, 0.64);
+  background: linear-gradient(180deg, rgba(56, 217, 207, 0.26), rgba(245, 183, 49, 0.12));
+  color: #fff;
+}
+
+.source-short {
+  display: none;
 }
 
 .provider-menu-btn {
@@ -922,6 +963,27 @@ button:disabled {
 
   .provider-menu {
     gap: 5px;
+  }
+
+  .source-menu {
+    gap: 5px;
+    margin-bottom: 6px;
+    padding-bottom: 6px;
+  }
+
+  .source-menu-btn {
+    min-height: 30px;
+    padding: 4px 2px;
+    border-radius: 9px;
+    font-size: 0.54rem;
+  }
+
+  .source-short {
+    display: inline;
+  }
+
+  .source-full {
+    display: none;
   }
 
   .provider-menu-btn {
