@@ -5,32 +5,85 @@
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Negão dos Sinais</title>
     <meta name="theme-color" content="#070b16">
+    <meta name="description" content="Monitor de sinais de slots com análises da Rainha do Slot e Grupo FP.">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="Sinais">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <link rel="manifest" href="/manifest.webmanifest">
+    <link rel="icon" href="/icon-192.png" sizes="192x192">
+    <link rel="apple-touch-icon" href="/icon-192.png">
     <link rel="stylesheet" href="/styles.css">
   </head>
   <body>
     <main class="shell">
       <header class="topbar">
         <div class="brand-block">
-          <img
-            class="brand-logo"
-            src="/LOGO.png"
-            alt="Negão dos Sinais"
-            onerror="this.style.display='none'; this.nextElementSibling.style.display='block';"
-          >
           <h1 class="brand-fallback">Negão dos Sinais</h1>
-          <p id="status">Preparando primeira atualizacao...</p>
-        </div>
-        <div class="topbar-actions">
-          <button id="refresh" type="button">Atualizar agora</button>
+          <nav class="top-menu">
+            <div class="menu-item logo">
+              <button id="refresh" type="button">Atualizar agora</button>
+            </div>
+            <div class="menu-item">
+              <div class="menu-label">Próx. Rainha</div>
+              <div id="nextRainha" class="menu-value">--:--:--</div>
+            </div>
+            <div class="menu-item">
+              <div class="menu-label">Próx. FP</div>
+              <div id="nextFp" class="menu-value">--:--:--</div>
+            </div>
+            <div class="menu-item">
+              <div class="menu-label">Status</div>
+              <div id="status" class="menu-value">Preparando primeira atualizacao...</div>
+            </div>
+          </nav>
         </div>
       </header>
 
-      <section class="platforms">
-        <div class="platforms-header">
-          <span>Plataformas Parceiras</span>
-          <p>Use essas plataformas para jogar com sinais a baixo.</p>
+      <!-- Plataformas parceiras removidas conforme solicitado -->
+
+      <section class="highlights-panel panel" aria-live="polite">
+        <div class="highlights-panel__header">
+          <div>
+            <p class="highlights-kicker">Destaques</p>
+            <h2>Jogos pagando agora</h2>
+            <p class="highlights-summary">Seleção dos jogos com pagamento mais recente por fonte.</p>
+          </div>
         </div>
-        <div class="platform-grid"></div>
+
+        <div class="highlights-grid">
+          <div class="highlight-card">
+            <div class="highlight-header">
+              <span class="highlight-label">Melhor PG</span>
+            </div>
+            <div class="highlight-image" id="bestPgImage"></div>
+            <strong id="bestPgName">-</strong>
+          </div>
+
+          <div class="highlight-card">
+            <div class="highlight-header">
+              <span class="highlight-label">Melhor Pragmatic</span>
+            </div>
+            <div class="highlight-image" id="bestPragImage"></div>
+            <strong id="bestPragName">-</strong>
+          </div>
+
+          <div class="highlight-card">
+            <div class="highlight-header">
+              <span class="highlight-label">Melhor WG (Rainha)</span>
+            </div>
+            <div class="highlight-image" id="bestWgImage"></div>
+            <strong id="bestWgName">-</strong>
+          </div>
+
+          <div class="highlight-card">
+            <div class="highlight-header">
+              <span class="highlight-label">Melhor FP</span>
+            </div>
+            <div class="highlight-image" id="bestFpImage"></div>
+            <strong id="bestFpName">-</strong>
+          </div>
+        </div>
       </section>
 
       <section class="signals-layout">
@@ -92,28 +145,7 @@
         </div>
       </section>
 
-      <div id="editorModal" class="modal hidden">
-        <div class="modal-dialog">
-          <button id="closeModal" class="modal-close" type="button">×</button>
-          <div id="loginScreen" class="modal-page">
-            <h3>Login de administrador</h3>
-            <p>Digite a senha para liberar a edição dos cards.</p>
-            <input id="loginPassword" type="password" placeholder="Senha" aria-label="Senha" />
-            <button id="submitLogin" type="button">Entrar</button>
-            <p class="modal-note">Senha editável em <code>public/app.js</code>.</p>
-            <p id="loginError" class="modal-error hidden">Senha incorreta. Tente novamente.</p>
-          </div>
-
-          <div id="editorScreen" class="modal-page hidden">
-            <h3>Editar plataformas</h3>
-            <div id="platformEditor" class="platform-editor"></div>
-            <div class="editor-actions">
-              <button id="savePlatforms" type="button">Salvar alterações</button>
-              <button id="cancelEdit" type="button" class="button-secondary">Cancelar</button>
-            </div>
-          </div>
-        </div>
-      </div>
+      <!-- Admin editor removed: site is public and open -->
 
     </main>
 

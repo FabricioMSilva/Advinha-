@@ -6,7 +6,7 @@ const USER_AGENT =
 const RAINHA_LOGIN_EMAIL = process.env.RAINHA_LOGIN_EMAIL || "fabriciomdasilva8@gmail.com";
 const RAINHA_LOGIN_PASSWORD = process.env.RAINHA_LOGIN_PASSWORD || "Carol2018*";
 const RAINHA_BASE_URL = "https://rainhadoslot.bet";
-const FP_BASE_URL = "https://grupofpsinais.bet";
+const FP_BASE_URL = "https://grupofpsinais.org";
 
 let rainhaCookies = null;
 let rainhaLoginPromise = null;

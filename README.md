@@ -1,4 +1,4 @@
-# FBR Sinais de Jogos
+-# FBR Sinais de Jogos
 
 Site de monitoramento de apostas com interface responsiva, editor de cards de plataforma e login de administrador.
 

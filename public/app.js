@@ -11,22 +11,19 @@
 */
 
 // === CONFIGURAÇÕES E SELETORES PRINCIPAIS ===
-// Tempo de atualização automática em milissegundos (2 minutos).
-const REFRESH_MS = 120_000;
+// Tempo de atualização automática em milissegundos (30 segundos).
+const REFRESH_MS = 30_000;
+const SNAPSHOT_HISTORY_KEY = "fbr-data-snapshots";
+const SNAPSHOT_RETENTION_MS = 15 * 60 * 1000; // manter 15 minutos de histórico
+const COLLECTION_OFFSET_SECONDS = 20; // coletar 20s após atualização dos sites
+
+let snapshotHistory = loadSnapshots();
+let scheduledFetchTimeout = null;
 
 // Elementos de interface usados para atualizar texto e estado.
 const statusEl = document.querySelector("#status");
 const refreshBtn = document.querySelector("#refresh");
 const scrollTopBtn = document.querySelector("#scrollTopBtn");
-const modal = document.querySelector("#editorModal");
-const loginScreen = document.querySelector("#loginScreen");
-const editorScreen = document.querySelector("#editorScreen");
-const loginPassword = document.querySelector("#loginPassword");
-const submitLogin = document.querySelector("#submitLogin");
-const loginError = document.querySelector("#loginError");
-const platformEditor = document.querySelector("#platformEditor");
-const savePlatforms = document.querySelector("#savePlatforms");
-const cancelEdit = document.querySelector("#cancelEdit");
 
 // Referências para a lista combinada de jogos.
 const combinedList = document.querySelector("#combinedList");
@@ -35,10 +32,11 @@ const analysisTitle = document.querySelector("#analysisTitle");
 const providerSelect = document.querySelector("#providerSelect");
 const providerButtons = document.querySelector("#providerButtons");
 const sourceButtons = document.querySelector("#sourceButtons");
+const nextRainhaEl = document.querySelector('#nextRainha');
+const nextFpEl = document.querySelector('#nextFp');
 
-// Chaves de armazenamento e senha do modo administrador.
+// Chaves de armazenamento
 const PLATFORM_STORAGE_KEY = "fbr-platform-cards";
-const ADMIN_PASSWORD = "Carol2018*";
 
 // Estado global do aplicativo.
 let loading = false; // impede atualizações concorrentes.
@@ -48,133 +46,257 @@ let currentFilter = "distribuicao"; // filtro de ordenação ativo - FIXO em dis
 let currentProvider = "all"; // filtro de fabricante para os jogos.
 let currentSource = "all"; // filtro de origem da análise: all, rainha ou fp.
 let currentData = null; // dados atuais carregados da API.
-let platformCards = await loadPlatforms(); // cards da seção de plataformas.
+// platformCards removed - platforms section is no longer shown on the site.
 let sortOrder = []; // rastreia a ordem de cliques dos botões de ordenação (ex: ['distribuicao', 'aposta_minima'])
 
-function isValidPlatform(platform) {
-  return (
-    platform &&
-    typeof platform.title === "string" &&
-    platform.title.trim() &&
-    typeof platform.href === "string" &&
-    platform.href.trim() &&
-    typeof platform.img === "string" &&
-    platform.img.trim()
-  );
-}
+// --- Painel de destaques: melhor PG, Pragmatic, WG (Rainha) e FP ---
+function getFlatGames(sourceFilter) {
+  const allGames = [];
+  if (!currentData || !currentData.porSite) return allGames;
 
-// Carrega os cards de plataforma salvos no storage ou usa o arquivo de configuração.
-async function loadPlatforms() {
-  const stored = localStorage.getItem(PLATFORM_STORAGE_KEY);
-  if (stored) {
-    try {
-      const parsed = JSON.parse(stored);
-      if (Array.isArray(parsed) && parsed.every(isValidPlatform)) {
-        return parsed;
+  for (const [site, jogosSiteData] of Object.entries(currentData.porSite)) {
+    const siteNorm = normalizeSourceName(site);
+    if (sourceFilter && siteNorm !== sourceFilter) continue;
+
+    if (Array.isArray(jogosSiteData)) {
+      allGames.push(...(jogosSiteData || []));
+    } else {
+      for (const jogosArray of Object.values(jogosSiteData || {})) {
+        allGames.push(...(jogosArray || []));
       }
-      localStorage.removeItem(PLATFORM_STORAGE_KEY);
-    } catch {
-      // Se o JSON estiver corrompido, apaga o valor salvo e usa os padrões.
-      localStorage.removeItem(PLATFORM_STORAGE_KEY);
     }
   }
 
+  return allGames;
+}
+
+function loadSnapshots() {
   try {
-    const response = await fetch("/platforms.json", { cache: "no-store" });
-    if (response.ok) {
-      const platforms = await response.json();
-      if (Array.isArray(platforms) && platforms.every(isValidPlatform)) return platforms;
-    }
+    const raw = localStorage.getItem(SNAPSHOT_HISTORY_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
   } catch {
-    // Falha no fetch, cai para o padrão embutido.
-  }
-
-  // Cards padrão exibidos quando não existe nada salvo e o arquivo não pôde ser carregado.
-  return [
-    { title: "Plataforma 1", href: "https://example.com", img: "https://via.placeholder.com/120x120?text=Logo+1" },
-    { title: "Plataforma 2", href: "https://example.com", img: "https://via.placeholder.com/120x120?text=Logo+2" },
-    { title: "Plataforma 3", href: "https://example.com", img: "https://via.placeholder.com/120x120?text=Logo+3" },
-    { title: "Plataforma 4", href: "https://example.com", img: "https://via.placeholder.com/120x120?text=Logo+4" },
-  ];
-}
-
-// Salva o array de cards de plataforma no localStorage para manter as mudanças entre sessões.
-function savePlatformsToStorage() {
-  localStorage.setItem(PLATFORM_STORAGE_KEY, JSON.stringify(platformCards));
-}
-
-// Renderiza os cards de plataforma em grade simples.
-function renderPlatformCards() {
-  const container = document.querySelector(".platform-grid");
-  container.innerHTML = platformCards
-    .map(
-      (platform) => `
-        <a class="platform-card" href="${platform.href}" target="_blank" rel="noopener">
-          <img src="${platform.img}" alt="${platform.title}">
-          <div class="platform-meta">
-            <strong>${platform.title}</strong>
-          </div>
-        </a>`
-    )
-    .join("");
-}
-
-// Abre o modal e escolhe qual tela exibir: login ou editor.
-function openModal(screen) {
-  modal.classList.remove("hidden");
-  loginScreen.classList.toggle("hidden", screen !== "login");
-  editorScreen.classList.toggle("hidden", screen !== "editor");
-  if (screen === "login") {
-    loginPassword.value = "";
-    loginError.classList.add("hidden");
+    return [];
   }
 }
 
-// Fecha o modal independente da tela interna atual.
-function closeModal() {
-  modal.classList.add("hidden");
+function saveSnapshots() {
+  try {
+    localStorage.setItem(SNAPSHOT_HISTORY_KEY, JSON.stringify(snapshotHistory));
+  } catch {}
 }
 
-// Constrói os campos do editor com os dados atuais dos cards de plataforma.
-function buildEditor() {
-  platformEditor.innerHTML = platformCards
-    .map(
-      (platform, index) => `
-        <div class="platform-editor-card" data-index="${index}">
-          <label>Título</label>
-          <input type="text" name="title" value="${platform.title}" placeholder="Título do card">
-          <label>Link</label>
-          <input type="url" name="href" value="${platform.href}" placeholder="https://...">
-          <label>Imagem</label>
-          <input type="url" name="img" value="${platform.img}" placeholder="URL da imagem">
-        </div>`
-    )
-    .join("");
+function pushSnapshot(data) {
+  const entry = { timestamp: Date.now(), data };
+  snapshotHistory.push(entry);
+  const cutoff = Date.now() - SNAPSHOT_RETENTION_MS;
+  snapshotHistory = snapshotHistory.filter((s) => s.timestamp >= cutoff);
+  saveSnapshots();
 }
 
-// Tenta autenticar o administrador usando a senha fixa definida em ADMIN_PASSWORD.
-function attemptLogin() {
-  if (loginPassword.value === ADMIN_PASSWORD) {
-    adminMode = true;
-    openModal("editor");
-    buildEditor();
-  } else {
-    loginError.classList.remove("hidden");
+function getNextAlignedTime(intervalMin, fromDate = new Date()) {
+  const now = new Date(fromDate);
+  const next = new Date(now);
+  next.setSeconds(COLLECTION_OFFSET_SECONDS, 0);
+  // advance minute until divisible by interval and strictly in future
+  while (next <= now || next.getMinutes() % intervalMin !== 0) {
+    next.setMinutes(next.getMinutes() + 1);
   }
+  return next;
 }
 
-// Salva as alterações feitas no editor convertendo os campos em objetos de carta.
-function saveEditor() {
-  const cards = Array.from(platformEditor.querySelectorAll(".platform-editor-card"));
-  platformCards = cards.map((card) => {
-    const title = card.querySelector("input[name=title]").value.trim();
-    const href = card.querySelector("input[name=href]").value.trim();
-    const img = card.querySelector("input[name=img]").value.trim();
-    return { title: title || "Novo card", href: href || "#", img: img || "https://via.placeholder.com/120x120?text=Imagem" };
+const PROVIDER_INTERVALS = {
+  rainha: 5,
+  pg: 5,
+  pragmatic: 10,
+  fp: 5,
+  wg: 5,
+};
+
+function getNextAlignedTimeForProvider(providerKey) {
+  const interval = PROVIDER_INTERVALS[providerKey] || 5;
+  return getNextAlignedTime(interval);
+}
+
+function updateTopTimers() {
+  try {
+    const nextR = getNextAlignedTimeForProvider('rainha');
+    const nextF = getNextAlignedTimeForProvider('fp');
+    if (nextRainhaEl) nextRainhaEl.textContent = nextR.toLocaleTimeString();
+    if (nextFpEl) nextFpEl.textContent = nextF.toLocaleTimeString();
+  } catch (e) {}
+}
+
+function scheduleNextFetch() {
+  // intervals: PG 5min, Pragmatic 10min, FP 5min
+  const candidates = [getNextAlignedTime(5), getNextAlignedTime(10)];
+  // earliest
+  candidates.sort((a, b) => a - b);
+  const next = candidates[0];
+  const delay = Math.max(0, next.getTime() - Date.now());
+  if (scheduledFetchTimeout) clearTimeout(scheduledFetchTimeout);
+  scheduledFetchTimeout = setTimeout(async () => {
+    try {
+      await atualizar();
+    } catch (e) {
+      // ignore
+    } finally {
+      scheduleNextFetch();
+    }
+  }, delay + 250); // small extra buffer
+}
+
+function getGamesFromSnapshot(snapshot, sourceFilter) {
+  const result = [];
+  if (!snapshot || !snapshot.porSite) return result;
+  for (const [site, jogosSiteData] of Object.entries(snapshot.porSite || {})) {
+    if (sourceFilter && normalizeSourceName(site) !== sourceFilter) continue;
+    if (Array.isArray(jogosSiteData)) {
+      result.push(...(jogosSiteData || []));
+    } else {
+      for (const jogosArray of Object.values(jogosSiteData || {})) {
+        result.push(...(jogosArray || []));
+      }
+    }
+  }
+  return result;
+}
+
+function getSnapshotWindow(providerKey) {
+  const interval = PROVIDER_INTERVALS[providerKey] || 5;
+  const now = new Date();
+  const aligned = new Date(now);
+  aligned.setSeconds(COLLECTION_OFFSET_SECONDS, 0);
+  while (aligned >= now || aligned.getMinutes() % interval !== 0) {
+    aligned.setMinutes(aligned.getMinutes() - 1);
+  }
+
+  const start = new Date(aligned);
+  start.setMinutes(start.getMinutes() - interval);
+  return { start: start.getTime(), end: aligned.getTime() };
+}
+
+function aggregateBestFromHistory(providerKey, sourceFilter) {
+  const { start, end } = getSnapshotWindow(providerKey);
+  const intervalSnapshots = snapshotHistory.filter((s) => s.timestamp > start && s.timestamp <= end);
+  if (!intervalSnapshots.length) return null;
+
+  const map = new Map();
+  for (const entry of intervalSnapshots) {
+    const games = getGamesFromSnapshot(entry.data, sourceFilter);
+    for (const g of games) {
+      const key = (g.nome || "").trim();
+      if (!key) continue;
+      if (providerKey && normalizeProviderName(g.fabricante) !== providerKey) continue;
+
+      const dist = Number(g.distribuicao ?? g.distribution ?? 0) || 0;
+      const minValue = Number(g.aposta_minima ?? 0) || 0;
+
+      const item = map.get(key) || {
+        nome: key,
+        distSum: 0,
+        minSum: 0,
+        count: 0,
+        latestTimestamp: 0,
+        sample: g,
+      };
+
+      item.distSum += dist;
+      item.minSum += minValue;
+      item.count += 1;
+
+      if (entry.timestamp > item.latestTimestamp) {
+        item.latestTimestamp = entry.timestamp;
+        item.sample = g;
+      }
+
+      map.set(key, item);
+    }
+  }
+
+  const aggregated = Array.from(map.values()).map((it) => ({
+    nome: it.nome,
+    avgDist: it.count ? it.distSum / it.count : 0,
+    avgMin: it.count ? it.minSum / it.count : 0,
+    latestTimestamp: it.latestTimestamp,
+    sample: it.sample,
+  }));
+
+  if (!aggregated.length) return null;
+  aggregated.sort((a, b) => {
+    const diff = b.avgDist - a.avgDist;
+    if (Math.abs(diff) > 0.001) return diff;
+    const tie = b.avgMin - a.avgMin;
+    if (Math.abs(tie) > 0.001) return tie;
+    return b.latestTimestamp - a.latestTimestamp;
   });
-  savePlatformsToStorage();
-  renderPlatformCards();
-  closeModal();
+
+  const top = aggregated[0];
+  const sample = top.sample || {};
+  const distValue = Math.round(top.avgDist);
+  const minValue = Math.round(top.avgMin);
+  const maxValue = Math.round(Number(sample.aposta_maxima ?? sample.maximo ?? 0) || 0);
+  const imageUrl = sample.imagem_url || sample.imageUrl || sample.image || sample.thumb || sample.thumb_url || sample.cover_url || null;
+
+  return {
+    nome: top.nome,
+    distribucao: distValue,
+    aposta_padrao: minValue,
+    aposta_maxima: maxValue,
+    imagem_url: imageUrl,
+    sample,
+  };
+}
+
+function findBestForProvider(providerKey, sourceFilter) {
+  const games = getFlatGames(sourceFilter).filter((g) => normalizeProviderName(g.fabricante) === providerKey);
+  if (!games.length) return null;
+  return sortGamesByFilter(games)[0] || null;
+}
+
+function findBestForFP() {
+  const games = getFlatGames('fp');
+  if (!games.length) return null;
+  return sortGamesByFilter(games)[0] || null;
+}
+
+function renderHighlights() {
+  const bestPgName = document.querySelector('#bestPgName');
+  const bestPgMeta = document.querySelector('#bestPgMeta');
+  const bestPragName = document.querySelector('#bestPragName');
+  const bestPragMeta = document.querySelector('#bestPragMeta');
+  const bestWgName = document.querySelector('#bestWgName');
+  const bestWgMeta = document.querySelector('#bestWgMeta');
+  const bestFpName = document.querySelector('#bestFpName');
+  const bestFpMeta = document.querySelector('#bestFpMeta');
+
+  if (!bestPgName) return; // painel não presente
+
+  // Use last 5 minutes of snapshots (window) to pick current bests
+  const bestPg = aggregateBestFromHistory('pg') || findBestForProvider('pg') || null;
+  const bestPrag = aggregateBestFromHistory('pragmatic') || findBestForProvider('pragmatic') || null;
+  const bestWg = aggregateBestFromHistory('wg', 'rainha') || findBestForProvider('wg', 'rainha') || null;
+  const bestFp = aggregateBestFromHistory(null, 'fp') || findBestForFP() || null;
+
+  function renderCard(prefix, jogo) {
+    const nameEl = document.querySelector(`#${prefix}Name`);
+    const imageEl = document.querySelector(`#${prefix}Image`);
+    const hasGame = jogo && jogo.nome;
+    if (!nameEl) return;
+    nameEl.textContent = hasGame ? jogo.nome : '-';
+
+    const imgUrl = hasGame ? jogo.imagem_url || jogo.imageUrl || jogo.image || jogo.thumb || jogo.thumb_url || jogo.cover_url || '' : '';
+    if (imageEl) {
+      imageEl.style.backgroundImage = imgUrl ? `url('${proxyImageUrl(imgUrl)}')` : 'none';
+      imageEl.style.opacity = imgUrl ? '1' : '0.35';
+    }
+  }
+
+  renderCard('bestPg', bestPg);
+  renderCard('bestPrag', bestPrag);
+  renderCard('bestWg', bestWg);
+  renderCard('bestFp', bestFp);
 }
 
 function formatPercent(value) {
@@ -200,8 +322,11 @@ function normalizeProviderName(value) {
 
 function normalizeSourceName(value) {
   const normalized = String(value || "").trim().toLowerCase();
+  if (!normalized) return "unknown";
   if (normalized.includes("rainha")) return "rainha";
-  if (normalized.includes("fp")) return "fp";
+  if (normalized.includes("grupofp") || normalized.includes("grupofpsinais") || normalized.includes("fp")) return "fp";
+  if (normalized.includes("pragmatic")) return "pragmatic";
+  if (normalized.includes("pg-soft") || normalized.includes("pg ") || /\bpg\b/.test(normalized)) return "pg";
   return "unknown";
 }
 
@@ -314,6 +439,8 @@ function render(data) {
   // Computa os melhores jogos combinados usando o filtro atual.
   buildProviderSelectOptions();
   renderGames();
+  // Atualiza o painel de destaques (PG, Pragmatic, WG da Rainha, FP)
+  renderHighlights();
 }
 
 // Retorna o jogo de maior valor com base no filtro atual.
@@ -498,6 +625,8 @@ async function atualizar() {
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
     render(data);
+    // salvar snapshot para histórico e agregações
+    try { pushSnapshot(data); } catch {}
     nextRefreshAt = Date.now() + REFRESH_MS;
     statusEl.textContent = `Ultima atualizacao: ${new Date(data.atualizado_em).toLocaleTimeString("pt-BR")} | ${
       data.total
@@ -522,16 +651,7 @@ function tick() {
 }
 
 // Event listeners que ligam ações do usuário às funções.
-if (submitLogin) submitLogin.addEventListener("click", attemptLogin);
-if (loginPassword) loginPassword.addEventListener("keydown", (event) => {
-  if (event.key === "Enter") attemptLogin();
-});
-
-if (savePlatforms) savePlatforms.addEventListener("click", saveEditor);
-if (cancelEdit) cancelEdit.addEventListener("click", closeModal);
-
-const closeModalBtn = document.querySelector("#closeModal");
-if (closeModalBtn) closeModalBtn.addEventListener("click", closeModal);
+// Admin editor removed; no related event listeners.
 
 if (providerSelect) providerSelect.addEventListener("change", () => {
   currentProvider = providerSelect.value;
@@ -623,10 +743,23 @@ window.addEventListener("scroll", () => {
   scrollTopBtn.classList.toggle("hidden", window.pageYOffset < 280);
 });
 
-setInterval(atualizar, REFRESH_MS);
 setInterval(tick, 1000);
+// iniciar timers do topo (Próx. Rainha / Próx. FP)
+updateTopTimers();
+setInterval(updateTopTimers, 1000);
 
-renderPlatformCards();
 buildProviderSelectOptions();
 renderSourceButtons();
-atualizar();
+renderHighlights();
+// Buscar dados pela primeira vez ao abrir a página
+atualizar().catch(() => {});
+// iniciar agendador alinhado aos sites (coleta +20s após atualização)
+scheduleNextFetch();
+
+if ("serviceWorker" in navigator) {
+  window.addEventListener("load", () => {
+    navigator.serviceWorker.register("/sw.js").catch(() => {
+      // O app continua funcionando normalmente sem cache offline.
+    });
+  });
+}
