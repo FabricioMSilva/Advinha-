@@ -13,145 +13,224 @@
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="icon" href="/icon-192.png" sizes="192x192">
     <link rel="apple-touch-icon" href="/icon-192.png">
-    <link rel="stylesheet" href="/styles.css">
+    <link rel="stylesheet" href="/styles.css?v=12">
+    <style>
+      #appSidebar.sidebar {
+        position: fixed !important;
+        top: 0 !important;
+        left: 0 !important;
+        bottom: 0 !important;
+        z-index: 30 !important;
+        width: 156px !important;
+      }
+
+      .page-column {
+        margin-left: 156px !important;
+      }
+
+      .control-modal.hidden,
+      .hidden {
+        display: none !important;
+      }
+
+      @media (max-width: 720px) {
+        #appSidebar.sidebar {
+          width: 68px !important;
+        }
+
+        .page-column {
+          margin-left: 68px !important;
+        }
+      }
+    </style>
   </head>
   <body>
     <main class="shell">
-      <header class="topbar">
-        <div class="brand-block">
-          <h1 class="brand-fallback">Negão dos Sinais</h1>
-          <nav class="top-menu">
-            <div class="menu-item logo">
-              <button id="refresh" type="button">Atualizar agora</button>
-            </div>
-            <div class="menu-item">
-              <div class="menu-label">Próx. Rainha</div>
-              <div id="nextRainha" class="menu-value">--:--:--</div>
-            </div>
-            <div class="menu-item">
-              <div class="menu-label">Próx. FP</div>
-              <div id="nextFp" class="menu-value">--:--:--</div>
-            </div>
-            <div class="menu-item">
-              <div class="menu-label">Status</div>
-              <div id="status" class="menu-value">Preparando primeira atualizacao...</div>
-            </div>
-          </nav>
-        </div>
-      </header>
-
-      <!-- Plataformas parceiras removidas conforme solicitado -->
-
-      <section class="highlights-panel panel" aria-live="polite">
-        <div class="highlights-panel__header">
+      <aside id="appSidebar" class="sidebar" aria-label="Menu lateral fixo">
+        <div class="sidebar-brand">
+          <img src="/icon-192.png" alt="">
           <div>
-            <p class="highlights-kicker">Destaques</p>
-            <h2>Jogos pagando agora</h2>
-            <p class="highlights-summary">Seleção dos jogos com pagamento mais recente por fonte.</p>
+            <strong>Negão</strong>
+            <span>Sinais</span>
           </div>
         </div>
 
-        <div class="highlights-grid">
-          <div class="highlight-card">
-            <div class="highlight-header">
-              <span class="highlight-label">Melhor PG</span>
-            </div>
-            <div class="highlight-image" id="bestPgImage"></div>
-            <strong id="bestPgName">-</strong>
-          </div>
+        <nav class="sidebar-nav" aria-label="Controles">
+          <button class="sidebar-title-row active" type="button" data-panel="filters">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d="M4 7h10"></path>
+                <path d="M18 7h2"></path>
+                <path d="M16 5v4"></path>
+                <path d="M4 17h2"></path>
+                <path d="M10 17h10"></path>
+                <path d="M8 15v4"></path>
+              </svg>
+            </span>
+            <span>Filtros</span>
+          </button>
+          <button class="sidebar-title-row" type="button" data-panel="providers">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d="M12 3 21 8 12 13 3 8Z"></path>
+                <path d="M21 12 12 17 3 12"></path>
+                <path d="M21 16 12 21 3 16"></path>
+              </svg>
+            </span>
+            <span>Fornecedores</span>
+          </button>
+          <button class="sidebar-title-row" type="button" data-panel="platforms">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <rect x="3" y="5" width="18" height="14" rx="2"></rect>
+                <path d="M7 9h4"></path>
+                <path d="M7 13h10"></path>
+                <path d="M15 9h2"></path>
+              </svg>
+            </span>
+            <span>Plataformas</span>
+          </button>
+          <button class="sidebar-title-row" type="button" data-panel="sort">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d="M8 4v16"></path>
+                <path d="M4 8 8 4l4 4"></path>
+                <path d="M16 20V4"></path>
+                <path d="m12 16 4 4 4-4"></path>
+              </svg>
+            </span>
+            <span>Ordenação</span>
+          </button>
+          <button class="sidebar-title-row" type="button" data-panel="status">
+            <span class="nav-icon" aria-hidden="true">
+              <svg viewBox="0 0 24 24">
+                <path d="M4 12h4l2-5 4 10 2-5h4"></path>
+                <path d="M12 21a9 9 0 1 0-8.49-6"></path>
+              </svg>
+            </span>
+            <span>Status</span>
+          </button>
+        </nav>
 
-          <div class="highlight-card">
-            <div class="highlight-header">
-              <span class="highlight-label">Melhor Pragmatic</span>
-            </div>
-            <div class="highlight-image" id="bestPragImage"></div>
-            <strong id="bestPragName">-</strong>
-          </div>
+        <button id="refresh" class="sidebar-refresh" type="button">
+          <span>⟳</span>
+          <strong>Atualizar</strong>
+        </button>
+      </aside>
 
-          <div class="highlight-card">
-            <div class="highlight-header">
-              <span class="highlight-label">Melhor WG (Rainha)</span>
+      <section class="control-modal hidden" id="controlModal" aria-hidden="true">
+        <div class="control-modal-backdrop" data-close-modal></div>
+        <div class="control-dialog" role="dialog" aria-modal="true" aria-labelledby="controlModalTitle">
+          <header class="control-dialog-header">
+            <div>
+              <p>Menu</p>
+              <h2 id="controlModalTitle">Filtros</h2>
             </div>
-            <div class="highlight-image" id="bestWgImage"></div>
-            <strong id="bestWgName">-</strong>
-          </div>
+            <button id="controlModalClose" type="button" aria-label="Fechar opções">×</button>
+          </header>
 
-          <div class="highlight-card">
-            <div class="highlight-header">
-              <span class="highlight-label">Melhor FP</span>
+          <section class="control-panel" data-panel-content="filters">
+            <p class="control-help">Escolha a origem dos sinais exibidos nos cards.</p>
+            <div id="sourceButtons" class="control-grid source-group" aria-label="Selecionar origem da análise">
+              <button class="source-menu-btn" data-source="all" type="button">
+                <span class="button-symbol">•</span>
+                <span class="label">Todos</span>
+              </button>
+              <button class="source-menu-btn" data-source="rainha" type="button">
+                <span class="button-symbol">♕</span>
+                <span class="label">Rainha</span>
+              </button>
+              <button class="source-menu-btn" data-source="fp" type="button">
+                <span class="button-symbol">✉</span>
+                <span class="label">FP</span>
+              </button>
             </div>
-            <div class="highlight-image" id="bestFpImage"></div>
-            <strong id="bestFpName">-</strong>
-          </div>
+          </section>
+
+          <section class="control-panel hidden" data-panel-content="providers">
+            <p class="control-help">Filtre os jogos pelo fornecedor.</p>
+            <div id="providerButtons" class="control-grid provider-group"></div>
+            <select id="providerSelect" class="provider-select" aria-label="Selecionar fabricante" hidden></select>
+          </section>
+
+          <section class="control-panel hidden" data-panel-content="platforms">
+            <p class="control-help">Plataformas indicadas pelo Grupo FP, atualizadas direto do site oficial.</p>
+            <div id="fpPlatformsGrid" class="fp-platform-grid">
+              <div class="empty">Carregando plataformas...</div>
+            </div>
+          </section>
+
+          <section class="control-panel hidden" data-panel-content="sort">
+            <p class="control-help">Defina a prioridade da ordenação.</p>
+            <div class="control-grid">
+              <button class="sort-btn" data-sort="distribuicao" type="button">
+                <span class="button-symbol">∨</span>
+                <span class="label">Maior distribuição</span>
+                <span class="sort-order hidden"></span>
+              </button>
+              <button class="sort-btn" data-sort="aposta_minima" type="button">
+                <span class="button-symbol">＋</span>
+                <span class="label">Maior mínima</span>
+                <span class="sort-order hidden"></span>
+              </button>
+              <button id="resetSort" class="sidebar-reset" type="button">
+                <span class="button-symbol">↺</span>
+                <span class="label">Resetar ordem</span>
+              </button>
+            </div>
+          </section>
+
+          <section class="control-panel hidden" data-panel-content="status">
+            <div class="status-list">
+              <p><span>Hora Local</span><strong id="localTime">--:--:-- (GMT-3)</strong></p>
+              <p><span>Próx. Rainha</span><strong id="nextRainha">--:--:--</strong></p>
+              <p><span>Próx. FP</span><strong id="nextFp">--:--:--</strong></p>
+              <p><span>Data</span><strong id="todayDate">--/--/----</strong></p>
+              <p><span>Última Análise</span><strong id="lastAnalysis">--:--:--</strong></p>
+              <p class="status-wide"><span>Status</span><strong id="status">Preparando primeira atualizacao...</strong></p>
+            </div>
+          </section>
         </div>
       </section>
 
-      <section class="signals-layout">
-        <aside class="provider-sidebar" aria-label="Fornecedores">
-          <div id="sourceButtons" class="source-menu" aria-label="Selecionar origem da análise">
-            <button class="source-menu-btn active" type="button" data-source="all">
-              <span class="source-short">Tudo</span>
-              <span class="source-full">Todos</span>
-            </button>
-            <button class="source-menu-btn" type="button" data-source="rainha">
-              <span class="source-short">R</span>
-              <span class="source-full">Rainha</span>
-            </button>
-            <button class="source-menu-btn" type="button" data-source="fp">
-              <span class="source-short">FP</span>
-              <span class="source-full">FP</span>
-            </button>
+      <div class="page-column">
+        <section class="update-strip" aria-label="Tempo de atualização dos sites">
+          <div class="update-pill">
+            <span>Rainha atualiza em</span>
+            <strong id="nextRainhaTop">--:--</strong>
           </div>
-          <div id="providerButtons" class="provider-menu">
-            <button class="provider-menu-btn active" type="button" data-provider="all" aria-label="Todos">
-              <span class="provider-icon">★</span>
-              <span>Todos</span>
-            </button>
+          <div class="update-pill">
+            <span>FP atualiza em</span>
+            <strong id="nextFpTop">--:--</strong>
           </div>
-          <select id="providerSelect" class="sr-only" aria-label="Selecionar fabricante">
-            <option value="all">Todos</option>
-          </select>
-        </aside>
+        </section>
 
-        <div class="signals-main">
-          <section class="sort-buttons-section">
-            <div class="sort-buttons-group">
-              <button class="sort-btn" data-sort="distribuicao" title="Maior distribuição">
-                <span class="sort-label">Distri</span>
-                <span class="sort-order hidden"></span>
-              </button>
-              <button class="sort-btn" data-sort="aposta_minima" title="Maior aposta mínima">
-                <span class="sort-label">Mínimo</span>
-                <span class="sort-order hidden"></span>
-              </button>
-              <button class="sort-btn" data-sort="aposta_padrao" title="Maior aposta padrão">
-                <span class="sort-label">Padrão</span>
-                <span class="sort-order hidden"></span>
-              </button>
-              <button class="sort-btn" data-sort="aposta_maxima" title="Maior aposta máxima">
-                <span class="sort-label">Máximo</span>
-                <span class="sort-order hidden"></span>
-              </button>
+        <section class="hero-panel" aria-label="Imagem principal do painel">
+          <div class="hero-copy">
+            <span>Painel de Monitoramento</span>
+            <h1>Negão dos Sinais</h1>
+          </div>
+        </section>
+
+        <section class="ticker-section" aria-label="Jogos destaque">
+          <h2>Jogos pagando agora</h2>
+          <div class="ticker">
+            <div class="ticker-track" id="featuredTicker">
+              <span>Carregando jogos destaque...</span>
             </div>
-            <button id="resetSort" type="button" class="reset-btn">Limpar</button>
-          </section>
+          </div>
+        </section>
 
-          <section class="grid">
-            <article class="panel">
-              <h2 id="analysisTitle">Sinais Combinados</h2>
-              <div id="combinedList" class="list"></div>
-            </article>
-          </section>
-        </div>
-      </section>
-
-      <!-- Admin editor removed: site is public and open -->
-
+        <section class="games-section">
+          <h2 id="analysisTitle">Sinais Combinados</h2>
+          <div id="combinedList" class="list"></div>
+        </section>
+      </div>
     </main>
 
     <button id="scrollTopBtn" class="scroll-top hidden" type="button" aria-label="Voltar ao topo">
       ↑
     </button>
-    <script src="/app.js" type="module"></script>
+    <script src="/app.js?v=12" type="module"></script>
   </body>
 </html>

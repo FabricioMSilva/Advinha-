@@ -34,6 +34,13 @@ const providerButtons = document.querySelector("#providerButtons");
 const sourceButtons = document.querySelector("#sourceButtons");
 const nextRainhaEl = document.querySelector('#nextRainha');
 const nextFpEl = document.querySelector('#nextFp');
+const localTimeEl = document.querySelector('#localTime');
+const todayDateEl = document.querySelector('#todayDate');
+const lastAnalysisEl = document.querySelector('#lastAnalysis');
+const featuredTickerEl = document.querySelector('#featuredTicker');
+const nextRainhaTopEl = document.querySelector('#nextRainhaTop');
+const nextFpTopEl = document.querySelector('#nextFpTop');
+const fpPlatformsGrid = document.querySelector('#fpPlatformsGrid');
 
 // Chaves de armazenamento
 const PLATFORM_STORAGE_KEY = "fbr-platform-cards";
@@ -46,6 +53,8 @@ let currentFilter = "distribuicao"; // filtro de ordenação ativo - FIXO em dis
 let currentProvider = "all"; // filtro de fabricante para os jogos.
 let currentSource = "all"; // filtro de origem da análise: all, rainha ou fp.
 let currentData = null; // dados atuais carregados da API.
+let siteUpdateTimes = { rainha: null, fp: null };
+let fpPlatforms = [];
 // platformCards removed - platforms section is no longer shown on the site.
 let sortOrder = []; // rastreia a ordem de cliques dos botões de ordenação (ex: ['distribuicao', 'aposta_minima'])
 
@@ -121,11 +130,23 @@ function getNextAlignedTimeForProvider(providerKey) {
 
 function updateTopTimers() {
   try {
+    const now = new Date();
     const nextR = getNextAlignedTimeForProvider('rainha');
     const nextF = getNextAlignedTimeForProvider('fp');
     if (nextRainhaEl) nextRainhaEl.textContent = nextR.toLocaleTimeString();
     if (nextFpEl) nextFpEl.textContent = nextF.toLocaleTimeString();
+    if (nextRainhaTopEl) nextRainhaTopEl.textContent = siteUpdateTimes.rainha || "Não informado pelo site";
+    if (nextFpTopEl) nextFpTopEl.textContent = siteUpdateTimes.fp || "Não informado pelo site";
+    if (localTimeEl) localTimeEl.textContent = `${now.toLocaleTimeString("pt-BR")} (GMT-3)`;
+    if (todayDateEl) todayDateEl.textContent = now.toLocaleDateString("pt-BR");
   } catch (e) {}
+}
+
+function formatCountdown(targetDate) {
+  const totalSeconds = Math.max(0, Math.floor((targetDate.getTime() - Date.now()) / 1000));
+  const minutes = String(Math.floor(totalSeconds / 60)).padStart(2, "0");
+  const seconds = String(totalSeconds % 60).padStart(2, "0");
+  return `${minutes}:${seconds}`;
 }
 
 function scheduleNextFetch() {
@@ -271,13 +292,12 @@ function renderHighlights() {
   const bestFpName = document.querySelector('#bestFpName');
   const bestFpMeta = document.querySelector('#bestFpMeta');
 
-  if (!bestPgName) return; // painel não presente
-
   // Use last 5 minutes of snapshots (window) to pick current bests
   const bestPg = aggregateBestFromHistory('pg') || findBestForProvider('pg') || null;
   const bestPrag = aggregateBestFromHistory('pragmatic') || findBestForProvider('pragmatic') || null;
   const bestWg = aggregateBestFromHistory('wg', 'rainha') || findBestForProvider('wg', 'rainha') || null;
   const bestFp = aggregateBestFromHistory(null, 'fp') || findBestForFP() || null;
+  renderFeaturedTicker([bestPg, bestPrag, bestWg, bestFp]);
 
   function renderCard(prefix, jogo) {
     const nameEl = document.querySelector(`#${prefix}Name`);
@@ -297,6 +317,71 @@ function renderHighlights() {
   renderCard('bestPrag', bestPrag);
   renderCard('bestWg', bestWg);
   renderCard('bestFp', bestFp);
+}
+
+function renderFeaturedTicker(highlightGames = []) {
+  if (!featuredTickerEl) return;
+
+  const tickerGames = highlightGames
+    .filter((game) => game && game.nome);
+
+  if (tickerGames.length < 6) {
+    const fallbackGames = sortGamesByFilter(getFlatGames())
+      .slice(0, 10)
+      .filter((game) => game && game.nome);
+    tickerGames.push(...fallbackGames);
+  }
+
+  const seen = new Set();
+  const uniqueGames = tickerGames.filter((game) => {
+    const key = String(game.nome || "").trim().toLowerCase();
+    if (!key || seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, 12);
+
+  featuredTickerEl.innerHTML = uniqueGames.length
+    ? uniqueGames.map(renderTickerItem).join("")
+    : "<span>Carregando jogos destaque...</span>";
+}
+
+function renderTickerItem(game) {
+  const sample = game.sample || game;
+  const provider = getProviderLabel(normalizeProviderName(sample.fabricante), sample.fabricante || game.fabricante || "Fornecedor");
+  const minimum = formatPercent(sample.aposta_minima ?? game.aposta_minima ?? game.aposta_padrao ?? 0);
+  const distribution = formatPercent(sample.distribuicao ?? game.distribucao ?? game.distribuicao ?? 0);
+  const source = getTickerSourceLabel(sample.site || game.site);
+  const imageUrl = sample.imagem_url || sample.imageUrl || sample.image || sample.thumb || sample.thumb_url || sample.cover_url || "";
+  const proxiedImageUrl = proxyImageUrl(imageUrl);
+  const imageMarkup = proxiedImageUrl
+    ? `<img class="ticker-game-thumb" src="${escapeHtml(proxiedImageUrl)}" alt="" loading="lazy">`
+    : `<span class="ticker-game-thumb ticker-game-thumb--empty"></span>`;
+
+  return `
+    <span>
+      ${imageMarkup}
+      <strong class="ticker-game-name">${escapeHtml(game.nome)}</strong>
+      <em>${escapeHtml(provider)}</em>
+      <b class="ticker-percent ticker-percent--min">Min ${minimum}</b>
+      <b class="ticker-percent ticker-percent--dist">Dist ${distribution}</b>
+      <em>${source}</em>
+    </span>`;
+}
+
+function getTickerSourceLabel(value) {
+  const source = normalizeSourceName(value);
+  if (source === "rainha") return "Rainha";
+  if (source === "fp") return "FP";
+  return "Origem combinada";
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#039;");
 }
 
 function formatPercent(value) {
@@ -435,6 +520,13 @@ function getMetricClass(value) {
 // Atualiza os textos e listas principais após receber dados da API.
 function render(data) {
   currentData = data;
+  siteUpdateTimes = {
+    rainha: data?.tempos_atualizacao?.rainha || null,
+    fp: data?.tempos_atualizacao?.fp || null,
+  };
+  fpPlatforms = Array.isArray(data?.plataformas_fp) ? data.plataformas_fp : [];
+  updateTopTimers();
+  renderFpPlatforms();
 
   // Computa os melhores jogos combinados usando o filtro atual.
   buildProviderSelectOptions();
@@ -628,6 +720,7 @@ async function atualizar() {
     // salvar snapshot para histórico e agregações
     try { pushSnapshot(data); } catch {}
     nextRefreshAt = Date.now() + REFRESH_MS;
+    if (lastAnalysisEl) lastAnalysisEl.textContent = new Date(data.atualizado_em).toLocaleTimeString("pt-BR");
     statusEl.textContent = `Ultima atualizacao: ${new Date(data.atualizado_em).toLocaleTimeString("pt-BR")} | ${
       data.total
     } jogos analisados | proxima em 02:00`;
@@ -737,6 +830,126 @@ if (resetSortBtn) resetSortBtn.addEventListener("click", resetSortOrder);
 // === FIM GERENCIAMENTO DE ORDENAÇÃO ===
 
 refreshBtn.addEventListener("click", atualizar);
+
+const sidebarToggle = document.querySelector("#sidebarToggle");
+const sidebarClose = document.querySelector("#sidebarClose");
+const sidebarBackdrop = document.querySelector("#sidebarBackdrop");
+const appSidebar = document.querySelector("#appSidebar");
+const controlModal = document.querySelector("#controlModal");
+const controlModalTitle = document.querySelector("#controlModalTitle");
+const controlModalClose = document.querySelector("#controlModalClose");
+const sidebarPanelButtons = document.querySelectorAll("[data-panel]");
+const controlPanels = document.querySelectorAll("[data-panel-content]");
+
+const controlPanelLabels = {
+  filters: "Filtros",
+  providers: "Fornecedores",
+  platforms: "Plataformas",
+  sort: "Ordenação",
+  status: "Status",
+};
+
+function openControlPanel(panelName = "filters") {
+  if (!controlModal) return;
+  const activePanel = controlPanelLabels[panelName] ? panelName : "filters";
+
+  sidebarPanelButtons.forEach((button) => {
+    button.classList.toggle("active", button.dataset.panel === activePanel);
+  });
+
+  controlPanels.forEach((panel) => {
+    panel.classList.toggle("hidden", panel.dataset.panelContent !== activePanel);
+  });
+
+  if (controlModalTitle) controlModalTitle.textContent = controlPanelLabels[activePanel];
+  controlModal.classList.remove("hidden");
+  controlModal.setAttribute("aria-hidden", "false");
+}
+
+function closeControlModal() {
+  if (!controlModal) return;
+  controlModal.classList.add("hidden");
+  controlModal.setAttribute("aria-hidden", "true");
+}
+
+function renderFpPlatforms() {
+  if (!fpPlatformsGrid) return;
+
+  if (!fpPlatforms.length) {
+    fpPlatformsGrid.innerHTML = `<div class="empty">Nenhuma plataforma encontrada agora.</div>`;
+    return;
+  }
+
+  fpPlatformsGrid.innerHTML = fpPlatforms
+    .map((platform) => {
+      const imageUrl = proxyImageUrl(platform.imagem_url);
+      const name = escapeHtml(platform.nome || "Plataforma");
+      const url = escapeHtml(platform.url || "#");
+      const image = imageUrl
+        ? `<img src="${escapeHtml(imageUrl)}" alt="${name}" loading="lazy">`
+        : `<span class="fp-platform-fallback">${name}</span>`;
+
+      return `
+        <a class="fp-platform-card" href="${url}" target="_blank" rel="noopener noreferrer">
+          ${image}
+        </a>`;
+    })
+    .join("");
+}
+
+sidebarPanelButtons.forEach((button) => {
+  button.addEventListener("click", () => openControlPanel(button.dataset.panel));
+});
+
+controlModalClose?.addEventListener("click", closeControlModal);
+controlModal?.addEventListener("click", (event) => {
+  if (event.target.closest("[data-close-modal]")) closeControlModal();
+});
+
+function openSidebar() {
+  appSidebar?.classList.remove("hidden");
+  sidebarBackdrop?.classList.remove("hidden");
+  appSidebar?.classList.add("open");
+  sidebarBackdrop?.classList.add("visible");
+  sidebarToggle?.setAttribute("aria-expanded", "true");
+  if (appSidebar) appSidebar.removeAttribute("aria-hidden");
+}
+
+function closeSidebar() {
+  appSidebar?.classList.remove("open");
+  sidebarBackdrop?.classList.remove("visible");
+  sidebarBackdrop?.classList.add("hidden");
+  sidebarToggle?.setAttribute("aria-expanded", "false");
+}
+
+function toggleSidebarDesktop() {
+  if (!appSidebar) return;
+  appSidebar.classList.toggle('collapsed');
+}
+
+function handleSidebarToggleClick() {
+  // On small screens, open as overlay. On larger, collapse/expand.
+  if (window.innerWidth <= 820) {
+    openSidebar();
+  } else {
+    toggleSidebarDesktop();
+  }
+}
+
+if (sidebarToggle) sidebarToggle.addEventListener("click", handleSidebarToggleClick);
+if (sidebarClose) sidebarClose.addEventListener("click", closeSidebar);
+if (sidebarBackdrop) sidebarBackdrop.addEventListener("click", closeSidebar);
+
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape") {
+    closeControlModal();
+  }
+});
+
+// Sidebar refresh button mirrors topbar refresh
+const sidebarRefresh = document.querySelector('#sidebarRefresh');
+if (sidebarRefresh) sidebarRefresh.addEventListener('click', atualizar);
+
 scrollTopBtn?.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
 window.addEventListener("scroll", () => {
   if (!scrollTopBtn) return;

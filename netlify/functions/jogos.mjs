@@ -89,15 +89,19 @@ export default async function handler() {
         try {
           const cookie = site.requiresLogin ? await getRainhaCookie() : null;
           const payload = site.url.includes("/api/") ? await baixarJson(site.url, cookie) : await baixar(site.url, cookie);
-          return await site.parser(payload, site);
+          const jogos = await site.parser(payload, site);
+          const tempoAtualizacao = extrairTempoAtualizacao(payload, site);
+          return { site, jogos, tempoAtualizacao };
         } catch (error) {
           console.error(`Erro ao processar ${site.nome}:`, error.message);
-          return [];
+          return { site, jogos: [], tempoAtualizacao: null };
         }
       })
     );
 
-    const jogos = resultados.flat();
+    const jogos = resultados.flatMap((resultado) => resultado.jogos);
+    const temposAtualizacao = consolidarTemposAtualizacao(resultados);
+    const plataformasFp = await buscarPlataformasFp();
     const grupos = [...new Set(SITES.map((site) => site.group))];
     
     // Group by site and manufacturer for better categorization
@@ -131,6 +135,8 @@ export default async function handler() {
 
     return Response.json({
       atualizado_em: new Date().toISOString(),
+      tempos_atualizacao: temposAtualizacao,
+      plataformas_fp: plataformasFp,
       total: jogos.length,
       melhor: prepararSaida(melhorJogo(jogos)),
       porSite: Object.fromEntries(
@@ -151,6 +157,175 @@ export default async function handler() {
     console.error("Erro geral:", error);
     return Response.json({ error: error.message }, { status: 500 });
   }
+}
+
+async function buscarPlataformasFp() {
+  try {
+    const html = await baixar(`${FP_BASE_URL}/`);
+    return extrairPlataformasFp(html);
+  } catch (error) {
+    console.error("Erro ao buscar plataformas FP:", error.message);
+    return [];
+  }
+}
+
+function extrairPlataformasFp(html) {
+  const $ = cheerio.load(html);
+  const plataformas = [];
+  const vistos = new Set();
+
+  $("a").each((_, link) => {
+    const $link = $(link);
+    const href = $link.attr("href") || "";
+    const text = limparTexto($link.text());
+    const img = $link.find("img").first();
+    const src = img.attr("src") || img.attr("srcset") || "";
+    const imageUrl = normalizarNextImageUrl(src, FP_BASE_URL);
+    const alt = limparTexto(img.attr("alt") || "");
+    const isPlatformCard = $link.attr("class")?.includes("transition-transform") && imageUrl.includes("imagedelivery.net");
+
+    if (!isPlatformCard || !href || !imageUrl || text.includes("Aposta Mínima")) return;
+    const key = `${href}:${imageUrl}`;
+    if (vistos.has(key)) return;
+    vistos.add(key);
+
+    plataformas.push({
+      nome: alt || extrairNomePlataforma(href),
+      url: new URL(href, FP_BASE_URL).toString(),
+      imagem_url: imageUrl,
+    });
+  });
+
+  return plataformas.slice(0, 16);
+}
+
+function normalizarNextImageUrl(value, baseUrl) {
+  if (!value) return "";
+  const first = String(value).split(",")[0].trim().split(" ")[0];
+
+  try {
+    const absolute = new URL(first, baseUrl);
+    const nestedUrl = absolute.searchParams.get("url");
+    if (nestedUrl) return new URL(decodeURIComponent(nestedUrl), baseUrl).toString();
+    return absolute.toString();
+  } catch {
+    return "";
+  }
+}
+
+function extrairNomePlataforma(href) {
+  try {
+    const host = new URL(href).hostname.replace(/^www\./, "");
+    return host.split(".")[0].replace(/[-_]/g, " ");
+  } catch {
+    return "Plataforma";
+  }
+}
+
+function consolidarTemposAtualizacao(resultados) {
+  const tempos = {
+    rainha: null,
+    fp: null,
+  };
+
+  for (const resultado of resultados) {
+    if (!resultado?.tempoAtualizacao) continue;
+    if (resultado.site?.group === "Rainha do Slot" && !tempos.rainha) {
+      tempos.rainha = resultado.tempoAtualizacao;
+    }
+    if (resultado.site?.group === "Grupo FP Sinais" && !tempos.fp) {
+      tempos.fp = resultado.tempoAtualizacao;
+    }
+  }
+
+  return tempos;
+}
+
+function extrairTempoAtualizacao(payload, site) {
+  if (!payload) return null;
+
+  const tempoPorMetadados = extrairTempoPorMetadados(payload, site);
+  if (tempoPorMetadados) return tempoPorMetadados;
+
+  const textos = typeof payload === "string"
+    ? [payload]
+    : coletarTextos(payload);
+
+  for (const texto of textos) {
+    const tempo = buscarTempoAtualizacao(texto);
+    if (tempo) return tempo;
+  }
+
+  return null;
+}
+
+function extrairTempoPorMetadados(payload, site) {
+  if (!payload || typeof payload !== "object") return null;
+
+  const nextUpdate = Number(payload.next_update);
+  const serverTime = Number(payload.server_time);
+  if (!Number.isFinite(nextUpdate) || !Number.isFinite(serverTime)) return null;
+
+  const remaining = Math.max(0, Math.floor(nextUpdate - serverTime));
+  const minutes = Math.floor(remaining / 60);
+  const seconds = remaining % 60;
+  const provider = site?.defaultProvider ? getProviderShortLabel(site.defaultProvider) : "";
+  const tempo = minutes > 0 ? `${minutes}m ${seconds}s` : `${seconds} segundos`;
+  return provider ? `${provider} - Atualização em ${tempo}` : `Atualização em ${tempo}`;
+}
+
+function getProviderShortLabel(provider) {
+  const text = String(provider || "");
+  if (/pg/i.test(text)) return "PG Soft";
+  if (/pragmatic/i.test(text)) return "Pragmatic";
+  if (/tada/i.test(text)) return "TaDa";
+  if (/\bwg\b/i.test(text)) return "WG";
+  if (/\bcp\b/i.test(text)) return "CP Games";
+  return text;
+}
+
+function coletarTextos(value, textos = []) {
+  if (textos.length > 80) return textos;
+  if (value == null) return textos;
+
+  if (typeof value === "string" || typeof value === "number") {
+    textos.push(String(value));
+    return textos;
+  }
+
+  if (Array.isArray(value)) {
+    value.forEach((item) => coletarTextos(item, textos));
+    return textos;
+  }
+
+  if (typeof value === "object") {
+    Object.entries(value).forEach(([key, item]) => {
+      if (/tempo|time|timer|atual|update|refresh|next|prox/i.test(key)) textos.push(String(item ?? ""));
+      coletarTextos(item, textos);
+    });
+  }
+
+  return textos;
+}
+
+function buscarTempoAtualizacao(texto) {
+  const clean = limparTexto(String(texto || "").replace(/<[^>]+>/g, " "));
+  if (!clean) return null;
+
+  const labelled = clean.match(/Pr[oó]xima\s+Atualiza(?:ç[aã]o|cao)[^:]*:\s*(?<time>\d{1,2}:\d{2}\s*m?|\d{1,2}\s*min(?:uto)?s?)/i);
+  if (labelled?.groups?.time) return normalizarTempoSite(labelled.groups.time);
+
+  const rainhaFormat = clean.match(/Atualiza(?:ç[aã]o|cao)\s+em\s+(?<time>\d{1,2}\s*m(?:in)?(?:\s*\d{1,2}\s*s)?|\d{1,2}:\d{2}\s*m?)/i);
+  if (rainhaFormat?.groups?.time) return normalizarTempoSite(rainhaFormat.groups.time);
+
+  const nearby = clean.match(/(?:sinais|atualiza(?:ç[aã]o|cao)|update|refresh).{0,80}?(?<time>\d{1,2}:\d{2}\s*m?)/i);
+  if (nearby?.groups?.time) return normalizarTempoSite(nearby.groups.time);
+
+  return null;
+}
+
+function normalizarTempoSite(value) {
+  return limparTexto(String(value || "").replace(/\s+/g, " "));
 }
 
 async function baixar(url, cookie) {
