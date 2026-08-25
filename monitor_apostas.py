@@ -30,7 +30,7 @@ except ImportError:
 CSV_FILE = Path("historico_apostas.csv")
 DELAY_SEGUNDOS = 180
 REQUEST_TIMEOUT = 30
-FP_CHUNK_URL = "https://grupofpsinais.bet/_next/static/chunks/338-d4c371ad1ff8b3e6.js"
+FP_CHUNK_URL = "https://www.grupofpsinais.fun/_next/static/chunks/338-d4c371ad1ff8b3e6.js"
 FP_IMAGE_MAP: dict[int, str] | None = None
 USER_AGENT = (
     "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "

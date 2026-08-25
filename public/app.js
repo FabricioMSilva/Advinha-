@@ -14,7 +14,9 @@
 // Tempo de atualização automática em milissegundos (30 segundos).
 const REFRESH_MS = 30_000;
 const SNAPSHOT_HISTORY_KEY = "fbr-data-snapshots";
-const SNAPSHOT_RETENTION_MS = 15 * 60 * 1000; // manter 15 minutos de histórico
+// Manter apenas a última atualização por minuto para os últimos 5 minutos
+const SNAPSHOT_RETENTION_MS = 5 * 60 * 1000; // 5 minutos
+const AUTO_EXPORT_CSV = true; // se true, gera automaticamente CSV das últimas 5 atualizações
 const COLLECTION_OFFSET_SECONDS = 20; // coletar 20s após atualização dos sites
 
 let snapshotHistory = loadSnapshots();
@@ -55,6 +57,7 @@ let currentSource = "all"; // filtro de origem da análise: all, rainha ou fp.
 let currentData = null; // dados atuais carregados da API.
 let siteUpdateTimes = { rainha: null, fp: null };
 let fpPlatforms = [];
+let lastUpdateTimestamp = null; // timestamp da última atualização bem-sucedida
 // platformCards removed - platforms section is no longer shown on the site.
 let sortOrder = []; // rastreia a ordem de cliques dos botões de ordenação (ex: ['distribuicao', 'aposta_minima'])
 
@@ -97,11 +100,91 @@ function saveSnapshots() {
 }
 
 function pushSnapshot(data) {
-  const entry = { timestamp: Date.now(), data };
-  snapshotHistory.push(entry);
-  const cutoff = Date.now() - SNAPSHOT_RETENTION_MS;
-  snapshotHistory = snapshotHistory.filter((s) => s.timestamp >= cutoff);
+  const now = Date.now();
+  const entry = { timestamp: now, data };
+
+  // Build map of minuteKey -> latest entry within that minute
+  const combined = [...snapshotHistory, entry];
+  const byMinute = new Map();
+  for (const e of combined) {
+    const minuteKey = Math.floor(e.timestamp / 60000);
+    const existing = byMinute.get(minuteKey);
+    if (!existing || e.timestamp > existing.timestamp) {
+      byMinute.set(minuteKey, e);
+    }
+  }
+
+  // Keep only the last N minute keys that fall inside retention window
+  const minuteKeys = Array.from(byMinute.keys()).sort((a, b) => b - a);
+  const maxMinutes = Math.ceil(SNAPSHOT_RETENTION_MS / 60000);
+  const keptKeys = minuteKeys.slice(0, maxMinutes).sort((a, b) => a - b);
+  snapshotHistory = keptKeys.map((k) => byMinute.get(k));
   saveSnapshots();
+}
+
+function escapeCsv(value) {
+  if (value === undefined || value === null) return '';
+  const s = String(value);
+  if (/[",\n\r]/.test(s)) {
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+  return s;
+}
+
+// Gera CSV com as últimas N snapshots (padrão 5) e inicia download no navegador
+function exportSnapshotsToCsv(maxSnapshots = 5) {
+  try {
+    const snaps = snapshotHistory.slice(-maxSnapshots).slice().reverse(); // do mais antigo ao mais novo
+    if (!snaps.length) return;
+
+    const rows = [];
+    // Header
+    rows.push([
+      'snapshot_time',
+      'rank',
+      'nome',
+      'fabricante',
+      'distribuicao',
+      'aposta_minima',
+      'aposta_padrao',
+      'aposta_maxima',
+    ].join(','));
+
+    for (const snap of snaps) {
+      const time = new Date(snap.timestamp).toLocaleString('pt-BR');
+      const games = getGamesFromSnapshot(snap.data).slice().sort((a, b) => (Number(b.distribuicao ?? b.distribution ?? 0) - Number(a.distribuicao ?? a.distribution ?? 0))).slice(0, 5);
+      let rank = 1;
+      for (const g of games) {
+        rows.push([
+          escapeCsv(time),
+          escapeCsv(rank),
+          escapeCsv(g.nome || ''),
+          escapeCsv(g.fabricante || ''),
+          escapeCsv(g.distribuicao ?? g.distribution ?? ''),
+          escapeCsv(g.aposta_minima ?? ''),
+          escapeCsv(g.aposta_padrao ?? g.aposta ?? ''),
+          escapeCsv(g.aposta_maxima ?? g.maximo ?? ''),
+        ].join(','));
+        rank += 1;
+      }
+    }
+
+    const csv = rows.join('\n');
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    const now = new Date();
+    const fname = `fbr-snapshots-${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}-${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}${String(now.getSeconds()).padStart(2,'0')}.csv`;
+    a.href = url;
+    a.download = fname;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+  } catch (e) {
+    console.error('Erro ao exportar CSV:', e);
+  }
 }
 
 function getNextAlignedTime(intervalMin, fromDate = new Date()) {
@@ -150,22 +233,137 @@ function formatCountdown(targetDate) {
 }
 
 function scheduleNextFetch() {
-  // intervals: PG 5min, Pragmatic 10min, FP 5min
-  const candidates = [getNextAlignedTime(5), getNextAlignedTime(10)];
-  // earliest
-  candidates.sort((a, b) => a - b);
-  const next = candidates[0];
-  const delay = Math.max(0, next.getTime() - Date.now());
-  if (scheduledFetchTimeout) clearTimeout(scheduledFetchTimeout);
-  scheduledFetchTimeout = setTimeout(async () => {
-    try {
-      await atualizar();
-    } catch (e) {
-      // ignore
-    } finally {
-      scheduleNextFetch();
+  // Simple periodic scheduler: fetch every REFRESH_MS (30s)
+  if (scheduledFetchTimeout) {
+    clearInterval(scheduledFetchTimeout);
+    scheduledFetchTimeout = null;
+  }
+  // Start regular fetches at REFRESH_MS interval. Caller may invoke `atualizar()` once on load.
+  scheduledFetchTimeout = setInterval(() => {
+    if (!loading) {
+      atualizar().catch(() => {});
     }
-  }, delay + 250); // small extra buffer
+  }, REFRESH_MS);
+}
+
+// Create a floating button to show recent snapshots (historical bests)
+function createHistoryButton() {
+  if (document.querySelector('#historyBtn')) return;
+  const btn = document.createElement('button');
+  btn.id = 'historyBtn';
+  btn.textContent = 'Histórico';
+  Object.assign(btn.style, {
+    position: 'fixed',
+    right: '12px',
+    bottom: '80px',
+    zIndex: 9999,
+    padding: '8px 12px',
+    borderRadius: '6px',
+    background: '#1f2937',
+    color: '#fff',
+    border: 'none',
+    cursor: 'pointer',
+    boxShadow: '0 6px 18px rgba(0,0,0,0.3)'
+  });
+  btn.addEventListener('click', showHistoryModal);
+  document.body.appendChild(btn);
+}
+
+function showHistoryModal() {
+  const overlay = document.createElement('div');
+  Object.assign(overlay.style, {
+    position: 'fixed',
+    inset: 0,
+    background: 'rgba(0,0,0,0.6)',
+    zIndex: 10000,
+    display: 'flex',
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: '24px',
+  });
+
+  const panel = document.createElement('div');
+  Object.assign(panel.style, {
+    width: 'min(920px, 96%)',
+    maxHeight: '80vh',
+    overflow: 'auto',
+    background: '#fff',
+    borderRadius: '8px',
+    padding: '16px',
+    color: '#111',
+  });
+
+  const title = document.createElement('h3');
+  title.textContent = 'Últimas atualizações (histórico)';
+  panel.appendChild(title);
+
+  // show last snapshots (most recent first)
+  const recent = snapshotHistory.slice(-12).reverse();
+  if (!recent.length) {
+    const p = document.createElement('p');
+    p.textContent = 'Nenhum histórico disponível.';
+    panel.appendChild(p);
+  } else {
+    recent.forEach((entry) => {
+      const time = new Date(entry.timestamp).toLocaleTimeString('pt-BR');
+      const hdr = document.createElement('div');
+      hdr.style.margin = '8px 0 4px';
+      hdr.innerHTML = `<strong>${time}</strong>`;
+      panel.appendChild(hdr);
+
+      const games = getGamesFromSnapshot(entry.data, currentSource).slice().sort((a, b) => (Number(b.distribuicao||0) - Number(a.distribuicao||0)) || 0).slice(0,6);
+      const list = document.createElement('div');
+      list.style.display = 'grid';
+      list.style.gridTemplateColumns = 'repeat(auto-fill,minmax(200px,1fr))';
+      list.style.gap = '8px';
+      games.forEach((g) => {
+        const card = document.createElement('div');
+        Object.assign(card.style, { padding: '8px', border: '1px solid #eee', borderRadius: '6px', background:'#fafafa' });
+        const name = document.createElement('div');
+        name.textContent = g.nome || '-';
+        name.style.fontWeight = '600';
+        const meta = document.createElement('div');
+        meta.textContent = `Dist: ${g.distribuicao ?? g.distribution ?? '-'} | Min: ${g.aposta_minima ?? '-'}`;
+        meta.style.fontSize = '12px';
+        meta.style.marginTop = '6px';
+        card.appendChild(name);
+        card.appendChild(meta);
+        list.appendChild(card);
+      });
+      panel.appendChild(list);
+    });
+  }
+
+  const close = document.createElement('button');
+  close.textContent = 'Fechar';
+  Object.assign(close.style, { marginTop: '12px', padding: '8px 12px' });
+  close.addEventListener('click', () => document.body.removeChild(overlay));
+  panel.appendChild(close);
+
+  overlay.appendChild(panel);
+  document.body.appendChild(overlay);
+}
+
+// Create a small elapsed-timer element (stopwatch style) to show time since last update
+function createElapsedDisplay() {
+  if (document.querySelector('#elapsedTimer')) return;
+  const el = document.createElement('div');
+  el.id = 'elapsedTimer';
+  Object.assign(el.style, {
+    position: 'fixed',
+    left: '12px',
+    bottom: '80px',
+    zIndex: 9999,
+    padding: '6px 10px',
+    borderRadius: '6px',
+    background: '#111827',
+    color: '#fff',
+    fontWeight: '600',
+    fontFamily: 'monospace',
+    boxShadow: '0 6px 18px rgba(0,0,0,0.3)'
+  });
+  el.textContent = '--:--';
+  document.body.appendChild(el);
 }
 
 function getGamesFromSnapshot(snapshot, sourceFilter) {
@@ -720,6 +918,14 @@ async function atualizar() {
     // salvar snapshot para histórico e agregações
     try { pushSnapshot(data); } catch {}
     nextRefreshAt = Date.now() + REFRESH_MS;
+    // marcar timestamp da última atualização para o cronômetro
+    lastUpdateTimestamp = Date.now();
+      // export CSV automatico (últimas 5 atualizações) se habilitado
+      try {
+        if (AUTO_EXPORT_CSV && typeof window !== 'undefined') {
+          exportSnapshotsToCsv(5);
+        }
+      } catch (e) {}
     if (lastAnalysisEl) lastAnalysisEl.textContent = new Date(data.atualizado_em).toLocaleTimeString("pt-BR");
     statusEl.textContent = `Ultima atualizacao: ${new Date(data.atualizado_em).toLocaleTimeString("pt-BR")} | ${
       data.total
@@ -741,6 +947,21 @@ function tick() {
     const prefix = statusEl.textContent.split("| proxima")[0].trim();
     statusEl.textContent = `${prefix} | proxima em ${min}:${sec}`;
   }
+
+  // Atualiza cronômetro estilo "cronômetro" com o tempo desde a última atualização
+  try {
+    const el = document.querySelector('#elapsedTimer');
+    if (el) {
+      if (!lastUpdateTimestamp) {
+        el.textContent = '--:--';
+      } else {
+        const diff = Math.max(0, Math.floor((Date.now() - lastUpdateTimestamp) / 1000));
+        const mm = String(Math.floor(diff / 60)).padStart(2, '0');
+        const ss = String(diff % 60).padStart(2, '0');
+        el.textContent = `${mm}:${ss}`;
+      }
+    }
+  } catch (e) {}
 }
 
 // Event listeners que ligam ações do usuário às funções.
@@ -968,6 +1189,10 @@ renderHighlights();
 atualizar().catch(() => {});
 // iniciar agendador alinhado aos sites (coleta +20s após atualização)
 scheduleNextFetch();
+
+// UI helpers for testing: history button and elapsed timer
+createHistoryButton();
+createElapsedDisplay();
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
