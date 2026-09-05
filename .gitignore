@@ -7,6 +7,11 @@ node_modules/
 # Logs
 *.log
 
+# Environment secrets
+.env
+.env.*
+!.env.example
+
 # Python environment and cache
 .venv/
 __pycache__/

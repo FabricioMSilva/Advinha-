@@ -6,7 +6,11 @@ const USER_AGENT =
 const RAINHA_LOGIN_EMAIL = process.env.RAINHA_LOGIN_EMAIL || "fabriciomdasilva8@gmail.com";
 const RAINHA_LOGIN_PASSWORD = process.env.RAINHA_LOGIN_PASSWORD || "Carol2018*";
 const RAINHA_BASE_URL = "https://rainhadoslot.bet";
-const FP_BASE_URL = "https://www.grupofpsinais.fun";
+const FP_BASE_URL = "https://www.grupofpsinais.io";
+const SUPABASE_URL = process.env.SUPABASE_URL || "";
+const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY || "";
+const SNAPSHOT_INTERVAL_MS = 5 * 60 * 1000;
+const SNAPSHOT_RETENTION_MS = 48 * 60 * 60 * 1000;
 
 let rainhaCookies = null;
 let rainhaLoginPromise = null;
@@ -82,8 +86,11 @@ const SITES = [
   },
 ];
 
-export default async function handler() {
+export default async function handler(request) {
   try {
+    const requestUrl = request?.url ? new URL(request.url) : null;
+    const persistSnapshot = requestUrl?.searchParams.get("persist") === "1";
+    const snapshotTarget = requestUrl?.searchParams.get("snapshot_at") || null;
     const resultados = await Promise.all(
       SITES.map(async (site) => {
         try {
@@ -100,6 +107,7 @@ export default async function handler() {
     );
 
     const jogos = resultados.flatMap((resultado) => resultado.jogos);
+    await salvarSnapshotsSupabase(jogos, persistSnapshot ? snapshotTarget : null);
     const temposAtualizacao = consolidarTemposAtualizacao(resultados);
     const plataformasFp = await buscarPlataformasFp();
     const grupos = [...new Set(SITES.map((site) => site.group))];
@@ -157,6 +165,135 @@ export default async function handler() {
     console.error("Erro geral:", error);
     return Response.json({ error: error.message }, { status: 500 });
   }
+}
+
+async function salvarSnapshotsSupabase(jogos, snapshotTarget) {
+  const jogosComAltaDistribuicao = jogos.filter(
+    (jogo) =>
+      Number(jogo.distribuicao || 0) > 90 &&
+      (Number(jogo.aposta_minima || 0) > 85 || Number(jogo.aposta_maxima || 0) > 85)
+  );
+
+  if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY || !jogosComAltaDistribuicao.length || !snapshotTarget) return;
+
+  try {
+    const existingResponse = await fetch(
+      `${SUPABASE_URL}/rest/v1/game_snapshots?select=source,provider,game_name,captured_at,history`,
+      {
+        headers: {
+          apikey: SUPABASE_SERVICE_ROLE_KEY,
+          authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        },
+      }
+    );
+    if (!existingResponse.ok) {
+      throw new Error(`Supabase respondeu HTTP ${existingResponse.status} ao consultar histórico`);
+    }
+
+    const existingRows = await existingResponse.json();
+    const existingByKey = new Map(
+      existingRows.map((row) => [snapshotKey(row.source, row.provider, row.game_name), row])
+    );
+    const grouped = new Map();
+    for (const jogo of jogosComAltaDistribuicao) {
+      const groupKey = `${jogo.site}:${jogo.fabricante || "Outros"}`;
+      if (!grouped.has(groupKey)) grouped.set(groupKey, []);
+      grouped.get(groupKey).push(jogo);
+    }
+
+    const rows = [];
+    const targetMs = Date.parse(snapshotTarget);
+    if (!Number.isFinite(targetMs)) return;
+    if (targetMs > Date.now()) await esperar(targetMs - Date.now());
+    const capturedAt = new Date(Math.max(targetMs, Date.now())).toISOString();
+    const capturedAtMs = Date.parse(capturedAt);
+    for (const group of grouped.values()) {
+      const ordered = [...group].sort((a, b) =>
+        Number(b.distribuicao || 0) - Number(a.distribuicao || 0) ||
+        Number(b.aposta_minima || 0) - Number(a.aposta_minima || 0)
+      );
+
+      ordered.forEach((jogo, index) => {
+        const provider = jogo.fabricante || "Outros";
+        const key = snapshotKey(jogo.site, provider, jogo.nome);
+        const previous = existingByKey.get(key);
+        const previousHistory = Array.isArray(previous?.history) ? previous.history : [];
+        const previousAt = previousHistory.length
+          ? Date.parse(previousHistory[previousHistory.length - 1]?.captured_at)
+          : Date.parse(previous?.captured_at);
+
+        if (Number.isFinite(previousAt) && capturedAtMs - previousAt < SNAPSHOT_INTERVAL_MS) return;
+
+        const intervalStart = Number.isFinite(previousAt)
+          ? new Date(previousAt).toISOString()
+          : capturedAt;
+        const history = [
+          ...previousHistory,
+          {
+            captured_at: capturedAt,
+            data: new Date(capturedAt).toLocaleDateString("pt-BR"),
+            intervalo: `${formatSnapshotTime(intervalStart)} a ${formatSnapshotTime(capturedAt)}`,
+            distribuicao: jogo.distribuicao ?? null,
+            minima: jogo.aposta_minima ?? null,
+            padrao: jogo.aposta_padrao ?? null,
+            maxima: jogo.aposta_maxima ?? null,
+            ranking: index + 1,
+          },
+        ].filter((item) => capturedAtMs - Date.parse(item.captured_at) <= SNAPSHOT_RETENTION_MS);
+
+        rows.push({
+          captured_at: capturedAt,
+          source: jogo.site,
+          provider,
+          game_name: jogo.nome,
+          distribution: jogo.distribuicao ?? null,
+          minimum_bet: jogo.aposta_minima ?? null,
+          standard_bet: jogo.aposta_padrao ?? null,
+          maximum_bet: jogo.aposta_maxima ?? null,
+          ranking: index + 1,
+          history,
+          raw_data: jogo,
+        });
+      });
+    }
+
+    if (!rows.length) return;
+
+    const response = await fetch(
+      `${SUPABASE_URL}/rest/v1/game_snapshots?on_conflict=source,provider,game_name`,
+      {
+      method: "POST",
+      headers: {
+        apikey: SUPABASE_SERVICE_ROLE_KEY,
+        authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+        "content-type": "application/json",
+        prefer: "resolution=merge-duplicates,return=minimal",
+      },
+      body: JSON.stringify(rows),
+      }
+    );
+
+    if (!response.ok) {
+      throw new Error(`Supabase respondeu HTTP ${response.status}: ${await response.text()}`);
+    }
+  } catch (error) {
+    console.error("Erro ao salvar snapshots no Supabase:", error.message);
+  }
+}
+
+function snapshotKey(source, provider, gameName) {
+  return `${source}|${provider || "Outros"}|${String(gameName || "").trim().toLowerCase()}`;
+}
+
+function formatSnapshotTime(value) {
+  return new Date(value).toLocaleTimeString("pt-BR", {
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
+
+function esperar(durationMs) {
+  return new Promise((resolve) => setTimeout(resolve, Math.max(0, durationMs)));
 }
 
 async function buscarPlataformasFp() {

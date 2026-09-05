@@ -12,14 +12,14 @@
 
 // === CONFIGURAÇÕES E SELETORES PRINCIPAIS ===
 // Tempo de atualização automática em milissegundos (30 segundos).
-const REFRESH_MS = 30_000;
 const SNAPSHOT_HISTORY_KEY = "fbr-data-snapshots";
+const LAST_RESULT_KEY = "fbr-last-result";
 // Manter apenas a última atualização por minuto para os últimos 5 minutos
 const SNAPSHOT_RETENTION_MS = 5 * 60 * 1000; // 5 minutos
-const AUTO_EXPORT_CSV = true; // se true, gera automaticamente CSV das últimas 5 atualizações
 const COLLECTION_OFFSET_SECONDS = 20; // coletar 20s após atualização dos sites
 
 let snapshotHistory = loadSnapshots();
+let currentData = loadLastResult();
 let scheduledFetchTimeout = null;
 
 // Elementos de interface usados para atualizar texto e estado.
@@ -54,7 +54,6 @@ let adminMode = false; // flag para exibir editor de cards.
 let currentFilter = "distribuicao"; // filtro de ordenação ativo - FIXO em distribuição depois mínima.
 let currentProvider = "all"; // filtro de fabricante para os jogos.
 let currentSource = "all"; // filtro de origem da análise: all, rainha ou fp.
-let currentData = null; // dados atuais carregados da API.
 let siteUpdateTimes = { rainha: null, fp: null };
 let fpPlatforms = [];
 let lastUpdateTimestamp = null; // timestamp da última atualização bem-sucedida
@@ -99,6 +98,23 @@ function saveSnapshots() {
   } catch {}
 }
 
+function loadLastResult() {
+  try {
+    const raw = localStorage.getItem(LAST_RESULT_KEY);
+    return raw ? JSON.parse(raw) : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveLastResult(data) {
+  try {
+    localStorage.setItem(LAST_RESULT_KEY, JSON.stringify(data));
+  } catch (error) {
+    console.warn("Não foi possível salvar o último resultado localmente:", error);
+  }
+}
+
 function pushSnapshot(data) {
   const now = Date.now();
   const entry = { timestamp: now, data };
@@ -134,8 +150,15 @@ function escapeCsv(value) {
 // Gera CSV com as últimas N snapshots (padrão 5) e inicia download no navegador
 function exportSnapshotsToCsv(maxSnapshots = 5) {
   try {
-    const snaps = snapshotHistory.slice(-maxSnapshots).slice().reverse(); // do mais antigo ao mais novo
-    if (!snaps.length) return;
+    let snaps = snapshotHistory.slice(-maxSnapshots).slice().reverse(); // do mais antigo ao mais novo
+    if (!snaps.length && currentData) {
+      const timestamp = Date.parse(currentData.atualizado_em) || Date.now();
+      snaps = [{ timestamp, data: currentData }];
+    }
+    if (!snaps.length) {
+      if (statusEl) statusEl.textContent = "Ainda não há resultados salvos para baixar.";
+      return;
+    }
 
     const rows = [];
     // Header
@@ -169,7 +192,7 @@ function exportSnapshotsToCsv(maxSnapshots = 5) {
       }
     }
 
-    const csv = rows.join('\n');
+    const csv = '\ufeff' + rows.join('\r\n');
     const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -233,17 +256,32 @@ function formatCountdown(targetDate) {
 }
 
 function scheduleNextFetch() {
-  // Simple periodic scheduler: fetch every REFRESH_MS (30s)
-  if (scheduledFetchTimeout) {
-    clearInterval(scheduledFetchTimeout);
-    scheduledFetchTimeout = null;
-  }
-  // Start regular fetches at REFRESH_MS interval. Caller may invoke `atualizar()` once on load.
-  scheduledFetchTimeout = setInterval(() => {
+  if (scheduledFetchTimeout) clearTimeout(scheduledFetchTimeout);
+
+  const now = new Date();
+  const snapshotTarget = getNextSnapshotTarget(now);
+  const fetchAt = new Date(snapshotTarget.getTime() - 10_000);
+  const delay = Math.max(0, fetchAt.getTime() - now.getTime());
+
+  scheduledFetchTimeout = setTimeout(() => {
     if (!loading) {
       atualizar().catch(() => {});
     }
-  }, REFRESH_MS);
+    scheduleNextFetch();
+  }, delay);
+}
+
+function getNextSnapshotTarget(fromDate = new Date()) {
+  const target = new Date(fromDate);
+  target.setSeconds(40, 0);
+  while (target <= fromDate || target.getMinutes() % 5 !== 0) {
+    target.setMinutes(target.getMinutes() + 1);
+  }
+  return target;
+}
+
+function getNextSnapshotFetchTime(fromDate = new Date()) {
+  return new Date(getNextSnapshotTarget(fromDate).getTime() - 10_000);
 }
 
 // Create a floating button to show recent snapshots (historical bests)
@@ -904,28 +942,28 @@ function buildProviderSelectOptions() {
 
 // Requisição de atualização de dados para o endpoint Netlify.
 // Controle de estado garante que não haja duas atualizações ao mesmo tempo.
-async function atualizar() {
+async function atualizar({ persistSnapshot = false, snapshotTarget = null } = {}) {
   if (loading) return;
   loading = true;
   refreshBtn.disabled = true;
   statusEl.textContent = "Atualizando dados dos dois sites...";
 
   try {
-    const response = await fetch("/.netlify/functions/jogos", { cache: "no-store" });
+    const endpoint = new URL("/.netlify/functions/jogos", window.location.origin);
+    if (persistSnapshot && snapshotTarget) {
+      endpoint.searchParams.set("persist", "1");
+      endpoint.searchParams.set("snapshot_at", snapshotTarget.toISOString());
+    }
+    const response = await fetch(endpoint, { cache: "no-store" });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const data = await response.json();
     render(data);
+    saveLastResult(data);
     // salvar snapshot para histórico e agregações
     try { pushSnapshot(data); } catch {}
-    nextRefreshAt = Date.now() + REFRESH_MS;
+    nextRefreshAt = getNextSnapshotFetchTime().getTime();
     // marcar timestamp da última atualização para o cronômetro
     lastUpdateTimestamp = Date.now();
-      // export CSV automatico (últimas 5 atualizações) se habilitado
-      try {
-        if (AUTO_EXPORT_CSV && typeof window !== 'undefined') {
-          exportSnapshotsToCsv(5);
-        }
-      } catch (e) {}
     if (lastAnalysisEl) lastAnalysisEl.textContent = new Date(data.atualizado_em).toLocaleTimeString("pt-BR");
     statusEl.textContent = `Ultima atualizacao: ${new Date(data.atualizado_em).toLocaleTimeString("pt-BR")} | ${
       data.total
@@ -1170,6 +1208,8 @@ document.addEventListener("keydown", (event) => {
 // Sidebar refresh button mirrors topbar refresh
 const sidebarRefresh = document.querySelector('#sidebarRefresh');
 if (sidebarRefresh) sidebarRefresh.addEventListener('click', atualizar);
+const exportCsvButton = document.querySelector('#exportCsv');
+if (exportCsvButton) exportCsvButton.addEventListener('click', () => exportSnapshotsToCsv(5));
 
 scrollTopBtn?.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
 window.addEventListener("scroll", () => {
@@ -1184,7 +1224,15 @@ setInterval(updateTopTimers, 1000);
 
 buildProviderSelectOptions();
 renderSourceButtons();
-renderHighlights();
+if (currentData) {
+  render(currentData);
+  if (lastAnalysisEl && currentData.atualizado_em) {
+    lastAnalysisEl.textContent = new Date(currentData.atualizado_em).toLocaleTimeString("pt-BR");
+  }
+  if (statusEl) statusEl.textContent = "Último resultado salvo localmente. Atualizando...";
+} else {
+  renderHighlights();
+}
 // Buscar dados pela primeira vez ao abrir a página
 atualizar().catch(() => {});
 // iniciar agendador alinhado aos sites (coleta +20s após atualização)
