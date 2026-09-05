@@ -178,7 +178,7 @@ async function analisarJogos(jogos) {
   if (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
     try {
       const response = await fetch(
-        `${SUPABASE_URL}/rest/v1/game_snapshots?select=source,provider,game_name,history`,
+        `${SUPABASE_URL}/rest/v1/game_snapshots?provider=eq.PG%20Soft&select=source,provider,game_name,history`,
         {
           headers: {
             apikey: SUPABASE_SERVICE_ROLE_KEY,
@@ -241,6 +241,7 @@ async function analisarJogos(jogos) {
     return {
       ...jogo,
       source: "Negão AI",
+      sourceCode: /rainha/i.test(jogo.site) ? "R" : "F",
       provider,
       distribution,
       minimum,
@@ -335,6 +336,7 @@ function number(value) {
 async function salvarSnapshotsSupabase(jogos, snapshotTarget) {
   const jogosComAltaDistribuicao = jogos.filter(
     (jogo) =>
+      /pg/i.test(jogo.fabricante || "") &&
       Number(jogo.distribuicao || 0) > 90 &&
       (Number(jogo.aposta_minima || 0) > 85 || Number(jogo.aposta_maxima || 0) > 85)
   );

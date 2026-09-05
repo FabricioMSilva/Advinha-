@@ -549,7 +549,7 @@ function renderAnalysis(analysis) {
           <div class="analysis-rank">${index + 1}</div>
         </div>
         <div class="analysis-card-body">
-          <div class="analysis-card-title"><strong>${escapeHtml(game.nome)}</strong><span>Negão AI · ${escapeHtml(game.provider)}</span></div>
+          <div class="analysis-card-title"><strong>${escapeHtml(game.nome)} <i class="analysis-origin" title="${game.sourceCode === "R" ? "Origem Rainha" : "Origem FP"}">${escapeHtml(game.sourceCode || "")}</i></strong><span>Negão AI · ${escapeHtml(game.provider)}</span></div>
           <div class="analysis-metrics"><b>${game.score}</b><span>índice</span><b>${game.confidence}%</b><span>conf.</span><b>${game.distribution}%</b><span>dist.</span><b>${game.minimum}%</b><span>mín.</span><b>${game.maximum}%</b><span>máx.</span></div>
           <p>${escapeHtml(game.reason)}</p>
         </div>

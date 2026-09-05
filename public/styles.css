@@ -290,6 +290,20 @@ h2 {
   white-space: nowrap;
 }
 
+.analysis-origin {
+  display: inline-grid;
+  width: 17px;
+  height: 17px;
+  margin-left: 3px;
+  place-items: center;
+  border: 1px solid rgba(103, 241, 219, 0.35);
+  border-radius: 50%;
+  color: var(--cyan);
+  font-size: 0.58rem;
+  font-style: normal;
+  vertical-align: 2px;
+}
+
 .analysis-card-title span,
 .analysis-card p {
   color: var(--muted);
