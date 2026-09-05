@@ -233,7 +233,12 @@ async function analisarJogos(jogos) {
     };
   });
 
-  const eligible = candidates.filter((game) => game.distribution > 90 && (game.minimum > 85 || game.maximum > 85));
+  const eligible = candidates.filter(
+    (game) =>
+      /pg/i.test(game.provider) &&
+      game.distribution > 90 &&
+      (game.minimum > 85 || game.maximum > 85)
+  );
   const now = [...eligible].sort(compareAnalysis).slice(0, 5);
   const today = [...eligible]
     .sort((a, b) => (b.appearances - a.appearances) || compareAnalysis(a, b))
