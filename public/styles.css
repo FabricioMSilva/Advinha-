@@ -190,29 +190,125 @@ h2 {
   font-weight: 900;
 }
 
-.sidebar-export {
-  min-height: 48px;
+.analysis-section {
+  width: min(1120px, calc(100% - 42px));
+  display: grid;
+  gap: 12px;
+  margin: 0 auto;
+}
+
+.analysis-heading {
+  display: flex;
+  align-items: end;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.analysis-kicker {
+  color: var(--cyan);
+  font-size: 0.68rem;
+  font-weight: 950;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+}
+
+.analysis-heading h2 {
+  margin-top: 4px;
+  color: #fff;
+  font-size: 1.18rem;
+  font-weight: 950;
+}
+
+.analysis-heading small {
+  max-width: 330px;
+  color: var(--muted);
+  font-size: 0.72rem;
+  text-align: right;
+}
+
+.analysis-grid {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.analysis-card {
+  min-width: 0;
+  display: flex;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid rgba(103, 241, 219, 0.2);
+  border-radius: var(--radius);
+  background: linear-gradient(145deg, rgba(16, 27, 49, 0.96), rgba(8, 14, 28, 0.92));
+  box-shadow: 0 14px 30px rgba(0, 0, 0, 0.2);
+}
+
+.analysis-rank {
+  width: 27px;
+  height: 27px;
+  flex: 0 0 27px;
   display: grid;
   place-items: center;
-  gap: 2px;
-  border: 1px solid rgba(103, 241, 219, 0.34);
-  border-radius: var(--radius);
-  background: rgba(103, 241, 219, 0.1);
+  border-radius: 50%;
+  background: var(--gold);
+  color: #111827;
+  font-weight: 950;
+}
+
+.analysis-card-body {
+  min-width: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.analysis-card-title {
+  display: grid;
+  gap: 3px;
+}
+
+.analysis-card-title strong {
+  overflow: hidden;
+  color: #fff;
+  font-size: 0.78rem;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.analysis-card-title span,
+.analysis-card p {
+  color: var(--muted);
+  font-size: 0.65rem;
+  line-height: 1.35;
+}
+
+.analysis-metrics {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px;
+}
+
+.analysis-metrics b {
   color: var(--cyan);
+  font-size: 0.78rem;
 }
 
-.sidebar-export:hover {
-  background: rgba(103, 241, 219, 0.18);
+.analysis-metrics span {
+  color: var(--muted);
+  font-size: 0.58rem;
 }
 
-.sidebar-export span {
-  font-size: 1.1rem;
-  line-height: 1;
+.analysis-card p {
+  margin: 0;
 }
 
-.sidebar-export strong {
-  font-size: 0.64rem;
-  font-weight: 900;
+.analysis-empty {
+  grid-column: 1 / -1;
+  padding: 18px;
+  border: 1px dashed var(--line);
+  border-radius: var(--radius);
+  color: var(--muted);
+  text-align: center;
 }
 
 .page-column {
@@ -891,8 +987,24 @@ h2 {
   }
 
   .ticker-section,
+  .analysis-section,
   .games-section {
     width: calc(100% - 18px);
+  }
+
+  .analysis-heading {
+    align-items: start;
+    flex-direction: column;
+    gap: 5px;
+  }
+
+  .analysis-heading small {
+    max-width: none;
+    text-align: left;
+  }
+
+  .analysis-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 
   .ticker-track {

@@ -108,6 +108,7 @@ export default async function handler(request) {
 
     const jogos = resultados.flatMap((resultado) => resultado.jogos);
     await salvarSnapshotsSupabase(jogos, persistSnapshot ? snapshotTarget : null);
+    const analise = await analisarJogos(jogos);
     const temposAtualizacao = consolidarTemposAtualizacao(resultados);
     const plataformasFp = await buscarPlataformasFp();
     const grupos = [...new Set(SITES.map((site) => site.group))];
@@ -147,6 +148,7 @@ export default async function handler(request) {
       plataformas_fp: plataformasFp,
       total: jogos.length,
       melhor: prepararSaida(melhorJogo(jogos)),
+      analise,
       porSite: Object.fromEntries(
         Object.entries(porSite).map(([site, jogosSite]) => {
           if (typeof jogosSite === "object" && !Array.isArray(jogosSite)) {
@@ -165,6 +167,107 @@ export default async function handler(request) {
     console.error("Erro geral:", error);
     return Response.json({ error: error.message }, { status: 500 });
   }
+}
+
+async function analisarJogos(jogos) {
+  const current = jogos.filter((jogo) => Number(jogo.distribuicao || 0) > 0);
+  let storedRows = [];
+
+  if (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
+    try {
+      const response = await fetch(
+        `${SUPABASE_URL}/rest/v1/game_snapshots?select=source,provider,game_name,history`,
+        {
+          headers: {
+            apikey: SUPABASE_SERVICE_ROLE_KEY,
+            authorization: `Bearer ${SUPABASE_SERVICE_ROLE_KEY}`,
+          },
+        }
+      );
+      if (response.ok) storedRows = await response.json();
+    } catch (error) {
+      console.error("Erro ao consultar histórico para análise:", error.message);
+    }
+  }
+
+  const historyByKey = new Map();
+  for (const row of storedRows) {
+    historyByKey.set(snapshotKey(row.source, row.provider, row.game_name), Array.isArray(row.history) ? row.history : []);
+  }
+
+  const candidates = current.map((jogo) => {
+    const provider = jogo.fabricante || "Outros";
+    const history = historyByKey.get(snapshotKey(jogo.site, provider, jogo.nome)) || [];
+    const recent = history.slice(-12);
+    const averageDistribution = average(recent.map((item) => item.distribuicao));
+    const averageMinimum = average(recent.map((item) => item.minima));
+    const appearances = recent.length;
+    const sourceCount = current.filter((item) =>
+      item.nome?.trim().toLowerCase() === jogo.nome?.trim().toLowerCase() &&
+      item.fabricante === jogo.fabricante
+    ).length;
+    const distribution = number(jogo.distribuicao);
+    const minimum = number(jogo.aposta_minima);
+    const maximum = number(jogo.aposta_maxima);
+    const stability = averageDistribution ? Math.max(0, 100 - Math.abs(distribution - averageDistribution) * 3) : 50;
+    const score = Math.round(
+      distribution * 0.45 +
+      minimum * 0.2 +
+      maximum * 0.1 +
+      stability * 0.15 +
+      Math.min(100, appearances * 8) * 0.1
+    );
+
+    return {
+      ...jogo,
+      source: jogo.site,
+      provider,
+      distribution,
+      minimum,
+      maximum,
+      score,
+      appearances,
+      averageDistribution: Math.round(averageDistribution),
+      reason: buildAnalysisReason({ distribution, minimum, maximum, averageDistribution, appearances, sourceCount }),
+      history,
+    };
+  });
+
+  const eligible = candidates.filter((game) => game.distribution > 90 && (game.minimum > 85 || game.maximum > 85));
+  const now = [...eligible].sort(compareAnalysis).slice(0, 5);
+  const today = [...eligible]
+    .sort((a, b) => (b.appearances - a.appearances) || compareAnalysis(a, b))
+    .slice(0, 5);
+
+  return {
+    now,
+    day: today,
+    nowNote: storedRows.length ? "Atual + últimas 12 medições" : "Dados atuais; histórico ainda iniciando",
+    dayNote: storedRows.length ? "Persistência, estabilidade e recorrência" : "O ranking diário aparece após as primeiras medições",
+  };
+}
+
+function compareAnalysis(a, b) {
+  return b.score - a.score || b.distribution - a.distribution || b.minimum - a.minimum;
+}
+
+function buildAnalysisReason({ distribution, minimum, maximum, averageDistribution, appearances, sourceCount }) {
+  const reasons = [`distribuição atual ${distribution}%`];
+  if (minimum > 85) reasons.push(`mínima forte ${minimum}%`);
+  if (maximum > 85) reasons.push(`máxima forte ${maximum}%`);
+  if (averageDistribution) reasons.push(`média histórica ${averageDistribution}%`);
+  if (appearances >= 3) reasons.push(`${appearances} aparições recentes`);
+  if (sourceCount > 1) reasons.push("aparece em mais de uma fonte");
+  return reasons.join(" · ");
+}
+
+function average(values) {
+  const valid = values.map(Number).filter(Number.isFinite);
+  return valid.length ? valid.reduce((sum, value) => sum + value, 0) / valid.length : 0;
+}
+
+function number(value) {
+  return Number(value || 0) || 0;
 }
 
 async function salvarSnapshotsSupabase(jogos, snapshotTarget) {

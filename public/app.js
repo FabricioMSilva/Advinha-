@@ -12,13 +12,9 @@
 
 // === CONFIGURAÇÕES E SELETORES PRINCIPAIS ===
 // Tempo de atualização automática em milissegundos (30 segundos).
-const SNAPSHOT_HISTORY_KEY = "fbr-data-snapshots";
 const LAST_RESULT_KEY = "fbr-last-result";
-// Manter apenas a última atualização por minuto para os últimos 5 minutos
-const SNAPSHOT_RETENTION_MS = 5 * 60 * 1000; // 5 minutos
 const COLLECTION_OFFSET_SECONDS = 20; // coletar 20s após atualização dos sites
 
-let snapshotHistory = loadSnapshots();
 let currentData = loadLastResult();
 let scheduledFetchTimeout = null;
 
@@ -43,6 +39,10 @@ const featuredTickerEl = document.querySelector('#featuredTicker');
 const nextRainhaTopEl = document.querySelector('#nextRainhaTop');
 const nextFpTopEl = document.querySelector('#nextFpTop');
 const fpPlatformsGrid = document.querySelector('#fpPlatformsGrid');
+const topNowList = document.querySelector('#topNowList');
+const topDayList = document.querySelector('#topDayList');
+const analysisNowNote = document.querySelector('#analysisNowNote');
+const analysisDayNote = document.querySelector('#analysisDayNote');
 
 // Chaves de armazenamento
 const PLATFORM_STORAGE_KEY = "fbr-platform-cards";
@@ -81,23 +81,6 @@ function getFlatGames(sourceFilter) {
   return allGames;
 }
 
-function loadSnapshots() {
-  try {
-    const raw = localStorage.getItem(SNAPSHOT_HISTORY_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-function saveSnapshots() {
-  try {
-    localStorage.setItem(SNAPSHOT_HISTORY_KEY, JSON.stringify(snapshotHistory));
-  } catch {}
-}
-
 function loadLastResult() {
   try {
     const raw = localStorage.getItem(LAST_RESULT_KEY);
@@ -112,101 +95,6 @@ function saveLastResult(data) {
     localStorage.setItem(LAST_RESULT_KEY, JSON.stringify(data));
   } catch (error) {
     console.warn("Não foi possível salvar o último resultado localmente:", error);
-  }
-}
-
-function pushSnapshot(data) {
-  const now = Date.now();
-  const entry = { timestamp: now, data };
-
-  // Build map of minuteKey -> latest entry within that minute
-  const combined = [...snapshotHistory, entry];
-  const byMinute = new Map();
-  for (const e of combined) {
-    const minuteKey = Math.floor(e.timestamp / 60000);
-    const existing = byMinute.get(minuteKey);
-    if (!existing || e.timestamp > existing.timestamp) {
-      byMinute.set(minuteKey, e);
-    }
-  }
-
-  // Keep only the last N minute keys that fall inside retention window
-  const minuteKeys = Array.from(byMinute.keys()).sort((a, b) => b - a);
-  const maxMinutes = Math.ceil(SNAPSHOT_RETENTION_MS / 60000);
-  const keptKeys = minuteKeys.slice(0, maxMinutes).sort((a, b) => a - b);
-  snapshotHistory = keptKeys.map((k) => byMinute.get(k));
-  saveSnapshots();
-}
-
-function escapeCsv(value) {
-  if (value === undefined || value === null) return '';
-  const s = String(value);
-  if (/[",\n\r]/.test(s)) {
-    return '"' + s.replace(/"/g, '""') + '"';
-  }
-  return s;
-}
-
-// Gera CSV com as últimas N snapshots (padrão 5) e inicia download no navegador
-function exportSnapshotsToCsv(maxSnapshots = 5) {
-  try {
-    let snaps = snapshotHistory.slice(-maxSnapshots).slice().reverse(); // do mais antigo ao mais novo
-    if (!snaps.length && currentData) {
-      const timestamp = Date.parse(currentData.atualizado_em) || Date.now();
-      snaps = [{ timestamp, data: currentData }];
-    }
-    if (!snaps.length) {
-      if (statusEl) statusEl.textContent = "Ainda não há resultados salvos para baixar.";
-      return;
-    }
-
-    const rows = [];
-    // Header
-    rows.push([
-      'snapshot_time',
-      'rank',
-      'nome',
-      'fabricante',
-      'distribuicao',
-      'aposta_minima',
-      'aposta_padrao',
-      'aposta_maxima',
-    ].join(','));
-
-    for (const snap of snaps) {
-      const time = new Date(snap.timestamp).toLocaleString('pt-BR');
-      const games = getGamesFromSnapshot(snap.data).slice().sort((a, b) => (Number(b.distribuicao ?? b.distribution ?? 0) - Number(a.distribuicao ?? a.distribution ?? 0))).slice(0, 5);
-      let rank = 1;
-      for (const g of games) {
-        rows.push([
-          escapeCsv(time),
-          escapeCsv(rank),
-          escapeCsv(g.nome || ''),
-          escapeCsv(g.fabricante || ''),
-          escapeCsv(g.distribuicao ?? g.distribution ?? ''),
-          escapeCsv(g.aposta_minima ?? ''),
-          escapeCsv(g.aposta_padrao ?? g.aposta ?? ''),
-          escapeCsv(g.aposta_maxima ?? g.maximo ?? ''),
-        ].join(','));
-        rank += 1;
-      }
-    }
-
-    const csv = '\ufeff' + rows.join('\r\n');
-    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    const now = new Date();
-    const fname = `fbr-snapshots-${now.getFullYear()}${String(now.getMonth()+1).padStart(2,'0')}${String(now.getDate()).padStart(2,'0')}-${String(now.getHours()).padStart(2,'0')}${String(now.getMinutes()).padStart(2,'0')}${String(now.getSeconds()).padStart(2,'0')}.csv`;
-    a.href = url;
-    a.download = fname;
-    a.style.display = 'none';
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
-  } catch (e) {
-    console.error('Erro ao exportar CSV:', e);
   }
 }
 
@@ -284,126 +172,7 @@ function getNextSnapshotFetchTime(fromDate = new Date()) {
   return new Date(getNextSnapshotTarget(fromDate).getTime() - 10_000);
 }
 
-// Create a floating button to show recent snapshots (historical bests)
-function createHistoryButton() {
-  if (document.querySelector('#historyBtn')) return;
-  const btn = document.createElement('button');
-  btn.id = 'historyBtn';
-  btn.textContent = 'Histórico';
-  Object.assign(btn.style, {
-    position: 'fixed',
-    right: '12px',
-    bottom: '80px',
-    zIndex: 9999,
-    padding: '8px 12px',
-    borderRadius: '6px',
-    background: '#1f2937',
-    color: '#fff',
-    border: 'none',
-    cursor: 'pointer',
-    boxShadow: '0 6px 18px rgba(0,0,0,0.3)'
-  });
-  btn.addEventListener('click', showHistoryModal);
-  document.body.appendChild(btn);
-}
-
-function showHistoryModal() {
-  const overlay = document.createElement('div');
-  Object.assign(overlay.style, {
-    position: 'fixed',
-    inset: 0,
-    background: 'rgba(0,0,0,0.6)',
-    zIndex: 10000,
-    display: 'flex',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: '24px',
-  });
-
-  const panel = document.createElement('div');
-  Object.assign(panel.style, {
-    width: 'min(920px, 96%)',
-    maxHeight: '80vh',
-    overflow: 'auto',
-    background: '#fff',
-    borderRadius: '8px',
-    padding: '16px',
-    color: '#111',
-  });
-
-  const title = document.createElement('h3');
-  title.textContent = 'Últimas atualizações (histórico)';
-  panel.appendChild(title);
-
-  // show last snapshots (most recent first)
-  const recent = snapshotHistory.slice(-12).reverse();
-  if (!recent.length) {
-    const p = document.createElement('p');
-    p.textContent = 'Nenhum histórico disponível.';
-    panel.appendChild(p);
-  } else {
-    recent.forEach((entry) => {
-      const time = new Date(entry.timestamp).toLocaleTimeString('pt-BR');
-      const hdr = document.createElement('div');
-      hdr.style.margin = '8px 0 4px';
-      hdr.innerHTML = `<strong>${time}</strong>`;
-      panel.appendChild(hdr);
-
-      const games = getGamesFromSnapshot(entry.data, currentSource).slice().sort((a, b) => (Number(b.distribuicao||0) - Number(a.distribuicao||0)) || 0).slice(0,6);
-      const list = document.createElement('div');
-      list.style.display = 'grid';
-      list.style.gridTemplateColumns = 'repeat(auto-fill,minmax(200px,1fr))';
-      list.style.gap = '8px';
-      games.forEach((g) => {
-        const card = document.createElement('div');
-        Object.assign(card.style, { padding: '8px', border: '1px solid #eee', borderRadius: '6px', background:'#fafafa' });
-        const name = document.createElement('div');
-        name.textContent = g.nome || '-';
-        name.style.fontWeight = '600';
-        const meta = document.createElement('div');
-        meta.textContent = `Dist: ${g.distribuicao ?? g.distribution ?? '-'} | Min: ${g.aposta_minima ?? '-'}`;
-        meta.style.fontSize = '12px';
-        meta.style.marginTop = '6px';
-        card.appendChild(name);
-        card.appendChild(meta);
-        list.appendChild(card);
-      });
-      panel.appendChild(list);
-    });
-  }
-
-  const close = document.createElement('button');
-  close.textContent = 'Fechar';
-  Object.assign(close.style, { marginTop: '12px', padding: '8px 12px' });
-  close.addEventListener('click', () => document.body.removeChild(overlay));
-  panel.appendChild(close);
-
-  overlay.appendChild(panel);
-  document.body.appendChild(overlay);
-}
-
 // Create a small elapsed-timer element (stopwatch style) to show time since last update
-function createElapsedDisplay() {
-  if (document.querySelector('#elapsedTimer')) return;
-  const el = document.createElement('div');
-  el.id = 'elapsedTimer';
-  Object.assign(el.style, {
-    position: 'fixed',
-    left: '12px',
-    bottom: '80px',
-    zIndex: 9999,
-    padding: '6px 10px',
-    borderRadius: '6px',
-    background: '#111827',
-    color: '#fff',
-    fontWeight: '600',
-    fontFamily: 'monospace',
-    boxShadow: '0 6px 18px rgba(0,0,0,0.3)'
-  });
-  el.textContent = '--:--';
-  document.body.appendChild(el);
-}
-
 function getGamesFromSnapshot(snapshot, sourceFilter) {
   const result = [];
   if (!snapshot || !snapshot.porSite) return result;
@@ -435,8 +204,9 @@ function getSnapshotWindow(providerKey) {
 }
 
 function aggregateBestFromHistory(providerKey, sourceFilter) {
-  const { start, end } = getSnapshotWindow(providerKey);
-  const intervalSnapshots = snapshotHistory.filter((s) => s.timestamp > start && s.timestamp <= end);
+  return null;
+  /* const { start, end } = getSnapshotWindow(providerKey);
+  const intervalSnapshots = [];
   if (!intervalSnapshots.length) return null;
 
   const map = new Map();
@@ -503,7 +273,7 @@ function aggregateBestFromHistory(providerKey, sourceFilter) {
     aposta_maxima: maxValue,
     imagem_url: imageUrl,
     sample,
-  };
+  }; */
 }
 
 function findBestForProvider(providerKey, sourceFilter) {
@@ -769,6 +539,31 @@ function render(data) {
   renderGames();
   // Atualiza o painel de destaques (PG, Pragmatic, WG da Rainha, FP)
   renderHighlights();
+  renderAnalysis(data.analise);
+}
+
+function renderAnalysis(analysis) {
+  const renderList = (target, games, emptyText) => {
+    if (!target) return;
+    if (!Array.isArray(games) || !games.length) {
+      target.innerHTML = `<div class="analysis-empty">${emptyText}</div>`;
+      return;
+    }
+    target.innerHTML = games.map((game, index) => `
+      <article class="analysis-card">
+        <div class="analysis-rank">${index + 1}</div>
+        <div class="analysis-card-body">
+          <div class="analysis-card-title"><strong>${escapeHtml(game.nome)}</strong><span>Negão AI · ${escapeHtml(game.provider)}</span></div>
+          <div class="analysis-metrics"><b>${game.score}</b><span>índice</span><b>${game.distribution}%</b><span>dist.</span><b>${game.minimum}%</b><span>mín.</span><b>${game.maximum}%</b><span>máx.</span></div>
+          <p>${escapeHtml(game.reason)}</p>
+        </div>
+      </article>`).join('');
+  };
+
+  renderList(topNowList, analysis?.now, 'Ainda não há dados suficientes para o ranking atual.');
+  renderList(topDayList, analysis?.day, 'O histórico do dia ainda está sendo formado.');
+  if (analysisNowNote) analysisNowNote.textContent = analysis?.nowNote || 'Sem histórico suficiente';
+  if (analysisDayNote) analysisDayNote.textContent = analysis?.dayNote || 'Sem histórico suficiente';
 }
 
 // Retorna o jogo de maior valor com base no filtro atual.
@@ -959,8 +754,6 @@ async function atualizar({ persistSnapshot = false, snapshotTarget = null } = {}
     const data = await response.json();
     render(data);
     saveLastResult(data);
-    // salvar snapshot para histórico e agregações
-    try { pushSnapshot(data); } catch {}
     nextRefreshAt = getNextSnapshotFetchTime().getTime();
     // marcar timestamp da última atualização para o cronômetro
     lastUpdateTimestamp = Date.now();
@@ -988,17 +781,6 @@ function tick() {
 
   // Atualiza cronômetro estilo "cronômetro" com o tempo desde a última atualização
   try {
-    const el = document.querySelector('#elapsedTimer');
-    if (el) {
-      if (!lastUpdateTimestamp) {
-        el.textContent = '--:--';
-      } else {
-        const diff = Math.max(0, Math.floor((Date.now() - lastUpdateTimestamp) / 1000));
-        const mm = String(Math.floor(diff / 60)).padStart(2, '0');
-        const ss = String(diff % 60).padStart(2, '0');
-        el.textContent = `${mm}:${ss}`;
-      }
-    }
   } catch (e) {}
 }
 
@@ -1208,8 +990,6 @@ document.addEventListener("keydown", (event) => {
 // Sidebar refresh button mirrors topbar refresh
 const sidebarRefresh = document.querySelector('#sidebarRefresh');
 if (sidebarRefresh) sidebarRefresh.addEventListener('click', atualizar);
-const exportCsvButton = document.querySelector('#exportCsv');
-if (exportCsvButton) exportCsvButton.addEventListener('click', () => exportSnapshotsToCsv(5));
 
 scrollTopBtn?.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
 window.addEventListener("scroll", () => {
@@ -1238,9 +1018,6 @@ atualizar().catch(() => {});
 // iniciar agendador alinhado aos sites (coleta +20s após atualização)
 scheduleNextFetch();
 
-// UI helpers for testing: history button and elapsed timer
-createHistoryButton();
-createElapsedDisplay();
 
 if ("serviceWorker" in navigator) {
   window.addEventListener("load", () => {
