@@ -356,7 +356,6 @@ function renderTickerItem(game) {
   const provider = getProviderLabel(normalizeProviderName(sample.fabricante), sample.fabricante || game.fabricante || "Fornecedor");
   const minimum = formatPercent(sample.aposta_minima ?? game.aposta_minima ?? game.aposta_padrao ?? 0);
   const distribution = formatPercent(sample.distribuicao ?? game.distribucao ?? game.distribuicao ?? 0);
-  const source = getTickerSourceLabel(sample.site || game.site);
   const imageUrl = sample.imagem_url || sample.imageUrl || sample.image || sample.thumb || sample.thumb_url || sample.cover_url || "";
   const proxiedImageUrl = proxyImageUrl(imageUrl);
   const imageMarkup = proxiedImageUrl
@@ -370,15 +369,12 @@ function renderTickerItem(game) {
       <em>${escapeHtml(provider)}</em>
       <b class="ticker-percent ticker-percent--min">Min ${minimum}</b>
       <b class="ticker-percent ticker-percent--dist">Dist ${distribution}</b>
-      <em>${source}</em>
+      <em>Negão AI</em>
     </span>`;
 }
 
 function getTickerSourceLabel(value) {
-  const source = normalizeSourceName(value);
-  if (source === "rainha") return "Rainha";
-  if (source === "fp") return "FP";
-  return "Origem combinada";
+  return "Negão AI";
 }
 
 function escapeHtml(value) {
@@ -476,8 +472,6 @@ function renderRow(jogo, index) {
   const padraoValue = Number(jogo.aposta_padrao || 0);
   const maxValue = Number(jogo.aposta_maxima || 0);
 
-  // Determinar a origem (Rainha ou FP)
-  const origem = jogo.site === "Rainha do Slot" ? "análise de Rainha" : "análise de FP";
 
   // Garantir que a largura da barra fique entre 8% e 100%.
   const minWidth = Math.min(100, Math.max(8, minValue));
@@ -512,7 +506,7 @@ function renderRow(jogo, index) {
           </div>
           <div class="stat-bar"><span class="stat-fill max" style="width:${maxWidth}%; background:${getStatGradient(maxValue)}"></span></div>
         </div>
-        <div class="source-line">${origem}</div>
+        <div class="source-line">Leitura do Negão AI</div>
       </div>
     </div>`;
 }
@@ -551,7 +545,9 @@ function renderAnalysis(analysis) {
     }
     target.innerHTML = games.map((game, index) => `
       <article class="analysis-card">
-        <div class="analysis-rank">${index + 1}</div>
+        <div class="analysis-art" style="--analysis-image: ${game.imagem_url ? `url('${escapeHtml(proxyImageUrl(game.imagem_url))}')` : 'none'}">
+          <div class="analysis-rank">${index + 1}</div>
+        </div>
         <div class="analysis-card-body">
           <div class="analysis-card-title"><strong>${escapeHtml(game.nome)}</strong><span>Negão AI · ${escapeHtml(game.provider)}</span></div>
           <div class="analysis-metrics"><b>${game.score}</b><span>índice</span><b>${game.distribution}%</b><span>dist.</span><b>${game.minimum}%</b><span>mín.</span><b>${game.maximum}%</b><span>máx.</span></div>

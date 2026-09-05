@@ -234,13 +234,28 @@ h2 {
 
 .analysis-card {
   min-width: 0;
-  display: flex;
-  gap: 10px;
-  padding: 12px;
+  display: grid;
+  grid-template-rows: 112px auto;
+  gap: 0;
+  overflow: hidden;
   border: 1px solid rgba(103, 241, 219, 0.2);
   border-radius: var(--radius);
   background: linear-gradient(145deg, rgba(16, 27, 49, 0.96), rgba(8, 14, 28, 0.92));
   box-shadow: 0 14px 30px rgba(0, 0, 0, 0.2);
+}
+
+.analysis-art {
+  position: relative;
+  min-height: 112px;
+  display: flex;
+  align-items: start;
+  padding: 10px;
+  background:
+    linear-gradient(180deg, rgba(5, 8, 18, 0.05), rgba(5, 8, 18, 0.82)),
+    var(--analysis-image),
+    linear-gradient(135deg, rgba(103, 241, 219, 0.28), rgba(255, 200, 76, 0.2));
+  background-position: center;
+  background-size: cover;
 }
 
 .analysis-rank {
@@ -259,6 +274,7 @@ h2 {
   min-width: 0;
   display: grid;
   gap: 8px;
+  padding: 11px 12px 13px;
 }
 
 .analysis-card-title {
