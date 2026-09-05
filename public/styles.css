@@ -190,6 +190,31 @@ h2 {
   font-weight: 900;
 }
 
+.sidebar-export {
+  min-height: 48px;
+  display: grid;
+  place-items: center;
+  gap: 2px;
+  border: 1px solid rgba(103, 241, 219, 0.34);
+  border-radius: var(--radius);
+  background: rgba(103, 241, 219, 0.1);
+  color: var(--cyan);
+}
+
+.sidebar-export:hover {
+  background: rgba(103, 241, 219, 0.18);
+}
+
+.sidebar-export span {
+  font-size: 1.1rem;
+  line-height: 1;
+}
+
+.sidebar-export strong {
+  font-size: 0.64rem;
+  font-weight: 900;
+}
+
 .page-column {
   min-height: 100vh;
   margin-left: var(--sidebar-width);
