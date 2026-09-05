@@ -170,7 +170,9 @@ export default async function handler(request) {
 }
 
 async function analisarJogos(jogos) {
-  const current = jogos.filter((jogo) => Number(jogo.distribuicao || 0) > 0);
+  const current = jogos.filter(
+    (jogo) => /pg/i.test(jogo.fabricante || "") && Number(jogo.distribuicao || 0) > 0
+  );
   let storedRows = [];
 
   if (SUPABASE_URL && SUPABASE_SERVICE_ROLE_KEY) {
@@ -195,40 +197,62 @@ async function analisarJogos(jogos) {
     historyByKey.set(snapshotKey(row.source, row.provider, row.game_name), Array.isArray(row.history) ? row.history : []);
   }
 
-  const candidates = current.map((jogo) => {
+  const grouped = new Map();
+  for (const jogo of current) {
     const provider = jogo.fabricante || "Outros";
-    const history = historyByKey.get(snapshotKey(jogo.site, provider, jogo.nome)) || [];
-    const recent = history.slice(-12);
+    const key = `${provider}|${String(jogo.nome || "").trim().toLowerCase()}`;
+    const existing = grouped.get(key);
+    if (!existing || currentStrength(jogo) > currentStrength(existing)) {
+      grouped.set(key, { ...jogo, provider });
+    }
+  }
+
+  const candidates = Array.from(grouped.values()).map((jogo) => {
+    const provider = jogo.fabricante || "Outros";
+    const matchingRows = storedRows.filter(
+      (row) => snapshotKey(row.provider, "", row.game_name) === snapshotKey(provider, "", jogo.nome)
+    );
+    const history = matchingRows.flatMap((row) => Array.isArray(row.history) ? row.history : [])
+      .sort((a, b) => Date.parse(a.captured_at) - Date.parse(b.captured_at));
+    const recent = history.slice(-24);
+    const today = history.filter((item) => isTodayInSaoPaulo(item.captured_at));
     const averageDistribution = average(recent.map((item) => item.distribuicao));
     const averageMinimum = average(recent.map((item) => item.minima));
-    const appearances = recent.length;
-    const sourceCount = current.filter((item) =>
-      item.nome?.trim().toLowerCase() === jogo.nome?.trim().toLowerCase() &&
-      item.fabricante === jogo.fabricante
-    ).length;
+    const averageMaximum = average(recent.map((item) => item.maxima));
+    const volatility = standardDeviation(recent.map((item) => item.distribuicao));
+    const stability = recent.length ? clamp(100 - volatility * 5) : 50;
+    const trend = recent.length > 1 ? number(jogo.distribuicao) - number(recent[0].distribuicao) : 0;
+    const trendScore = clamp(50 + trend * 2);
+    const persistence = clamp((recent.length / 24) * 100);
+    const corroboration = new Set(matchingRows.map((row) => row.source)).size > 1 ? 100 : 0;
     const distribution = number(jogo.distribuicao);
     const minimum = number(jogo.aposta_minima);
     const maximum = number(jogo.aposta_maxima);
-    const stability = averageDistribution ? Math.max(0, 100 - Math.abs(distribution - averageDistribution) * 3) : 50;
+    const betStrength = Math.max(minimum, maximum);
     const score = Math.round(
-      distribution * 0.45 +
-      minimum * 0.2 +
-      maximum * 0.1 +
-      stability * 0.15 +
-      Math.min(100, appearances * 8) * 0.1
+      distribution * 0.35 +
+      betStrength * 0.2 +
+      (averageDistribution || distribution) * 0.18 +
+      stability * 0.12 +
+      trendScore * 0.08 +
+      corroboration * 0.07
     );
 
     return {
       ...jogo,
-      source: jogo.site,
+      source: "Negão AI",
       provider,
       distribution,
       minimum,
       maximum,
-      score,
-      appearances,
+      score: clamp(Math.round(score)),
+      confidence: calculateConfidence({ recentCount: recent.length, todayCount: today.length, corroboration, volatility }),
+      appearances: recent.length,
+      todayAppearances: today.length,
       averageDistribution: Math.round(averageDistribution),
-      reason: buildAnalysisReason({ distribution, minimum, maximum, averageDistribution, appearances, sourceCount }),
+      stability: Math.round(stability),
+      trend: Math.round(trend),
+      reason: buildAnalysisReason({ distribution, minimum, maximum, averageDistribution, appearances: recent.length, sourceCount: matchingRows.length, stability, trend }),
       history,
     };
   });
@@ -241,14 +265,14 @@ async function analisarJogos(jogos) {
   );
   const now = [...eligible].sort(compareAnalysis).slice(0, 5);
   const today = [...eligible]
-    .sort((a, b) => (b.appearances - a.appearances) || compareAnalysis(a, b))
+    .sort((a, b) => (b.todayAppearances - a.todayAppearances) || compareAnalysis(a, b))
     .slice(0, 5);
 
   return {
     now,
     day: today,
-    nowNote: storedRows.length ? "Atual + últimas 12 medições" : "Dados atuais; histórico ainda iniciando",
-    dayNote: storedRows.length ? "Persistência, estabilidade e recorrência" : "O ranking diário aparece após as primeiras medições",
+    nowNote: storedRows.length ? "PG Soft atual + últimas 24 medições · índice e confiança" : "Dados atuais; histórico ainda iniciando",
+    dayNote: storedRows.length ? "PG Soft · medições do dia, estabilidade e recorrência" : "O ranking diário aparece após as primeiras medições",
   };
 }
 
@@ -256,14 +280,47 @@ function compareAnalysis(a, b) {
   return b.score - a.score || b.distribution - a.distribution || b.minimum - a.minimum;
 }
 
-function buildAnalysisReason({ distribution, minimum, maximum, averageDistribution, appearances, sourceCount }) {
+function buildAnalysisReason({ distribution, minimum, maximum, averageDistribution, appearances, sourceCount, stability, trend }) {
   const reasons = [`distribuição atual ${distribution}%`];
   if (minimum > 85) reasons.push(`mínima forte ${minimum}%`);
   if (maximum > 85) reasons.push(`máxima forte ${maximum}%`);
   if (averageDistribution) reasons.push(`média histórica ${averageDistribution}%`);
-  if (appearances >= 3) reasons.push(`${appearances} aparições recentes`);
-  if (sourceCount > 1) reasons.push("aparece em mais de uma fonte");
+  if (stability >= 75) reasons.push(`estabilidade ${Math.round(stability)}%`);
+  if (trend >= 3) reasons.push(`tendência +${Math.round(trend)} pontos`);
+  if (appearances >= 3) reasons.push(`${appearances} medições acumuladas`);
+  if (sourceCount > 1) reasons.push("confirmação cruzada");
   return reasons.join(" · ");
+}
+
+function currentStrength(jogo) {
+  return number(jogo.distribuicao) * 0.55 + Math.max(number(jogo.aposta_minima), number(jogo.aposta_maxima)) * 0.45;
+}
+
+function calculateConfidence({ recentCount, todayCount, corroboration, volatility }) {
+  return clamp(Math.round(
+    Math.min(55, recentCount * 3) +
+    Math.min(25, todayCount * 4) +
+    corroboration * 0.15 +
+    Math.max(0, 20 - volatility * 2)
+  ));
+}
+
+function standardDeviation(values) {
+  const valid = values.map(Number).filter(Number.isFinite);
+  if (valid.length < 2) return 0;
+  const mean = valid.reduce((sum, value) => sum + value, 0) / valid.length;
+  return Math.sqrt(valid.reduce((sum, value) => sum + (value - mean) ** 2, 0) / valid.length);
+}
+
+function isTodayInSaoPaulo(value) {
+  if (!value) return false;
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date());
+  const itemDay = new Intl.DateTimeFormat("en-CA", { timeZone: "America/Sao_Paulo" }).format(new Date(value));
+  return today === itemDay;
+}
+
+function clamp(value) {
+  return Math.max(0, Math.min(100, Number(value) || 0));
 }
 
 function average(values) {
